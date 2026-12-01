@@ -1,0 +1,38 @@
+name: elecsarthi
+description: "ElecSarthi - offline voter search, family view and slip printing."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  cryptography: ^2.9.0
+  cryptography_flutter: ^2.3.4
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  path: ^1.9.1
+  path_provider: ^2.1.6
+  pdf: ^3.13.1
+  printing: ^5.15.1
+  share_plus: ^13.3.1
+  sqflite_sqlcipher: ^3.4.1
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  # Filled per customer by tools/build_customer.ps1 (encrypted data + customer.json);
+  # always empty in git.
+  assets:
+    - assets/bundled/
+
+  # Bundled Devanagari font (SIL OFL, see assets/fonts/OFL.txt) so slips look
+  # the same on every phone.
+  fonts:
+    - family: NotoSansDevanagari
+      fonts:
+        - asset: assets/fonts/NotoSansDevanagari-Variable.ttf

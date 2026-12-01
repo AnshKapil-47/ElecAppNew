@@ -1,0 +1,228 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../models/voter.dart';
+import '../models/ward_schema.dart';
+import 'voter_repository.dart';
+
+/// State of the search screen: query, filters, results, paging.
+///
+/// * Typing is debounced; filter changes search immediately.
+/// * Every new search bumps a generation number; a result that comes back for
+///   an older generation is thrown away, so slow old searches can never
+///   overwrite newer ones or append to the wrong list.
+/// * Results come [pageSize] at a time; call [loadMore] near the list end.
+/// * The controller is tied to the dataset that was open when it was created.
+///   If another dataset is opened meanwhile its results are ignored.
+class VoterSearchController extends ChangeNotifier {
+  VoterSearchController(
+    this.repository, {
+    this.pageSize = 50,
+    this.debounce = const Duration(milliseconds: 450),
+    this.maxLoaded = 10000,
+  }) : _datasetId = repository.dataset?.id;
+
+  final VoterRepository repository;
+  final int pageSize;
+  final Duration debounce;
+
+  /// Most results kept in memory (~1 KB each). Beyond this the user is asked
+  /// to narrow the search instead of scrolling through lakhs of rows.
+  final int maxLoaded;
+  final String? _datasetId;
+
+  String _query = '';
+  String _query2 = '';
+  bool _twoBoxes = false;
+  final Map<String, Object> _filters = {};
+  List<Voter> _items = const [];
+  int? _total;
+  bool _loading = false;
+  bool _loadingMore = false;
+  bool _hasMore = false;
+  Object? _error;
+
+  int _generation = 0;
+  Timer? _timer;
+  bool _resultsFiltered = false;
+  bool _disposed = false;
+
+  String get query => _query;
+  String get query2 => _query2;
+
+  /// Passed to the repository: null = one box (every searchable column).
+  String? get _q2 => _twoBoxes ? _query2 : null;
+
+  /// Two-box search: [query] = name box, [query2] = house no / relative /
+  /// voter ID box. Call before [start].
+  void useTwoBoxes() => _twoBoxes = true;
+  Map<String, Object> get filters => Map.unmodifiable(_filters);
+  bool get hasActiveSearch =>
+      _query.trim().isNotEmpty || _query2.trim().isNotEmpty || _filters.isNotEmpty;
+
+  /// True when the results on screen came from a search with text or filters
+  /// (unlike [hasActiveSearch], this does not change while still typing).
+  bool get resultsFiltered => _resultsFiltered;
+  List<Voter> get items => _items;
+
+  /// Number of matches; null until the count query has finished.
+  int? get total => _total;
+
+  /// A new search (first page) is running.
+  bool get loading => _loading;
+  bool get loadingMore => _loadingMore;
+  bool get hasMore => _hasMore;
+
+  /// More results exist but the [maxLoaded] limit was reached.
+  bool get capped =>
+      _items.length >= maxLoaded && (_total == null || _total! > _items.length);
+  Object? get error => _error;
+
+  bool get _stale => _disposed || repository.dataset?.id != _datasetId;
+
+  /// Runs the first search (no debounce). Call once when the screen opens.
+  Future<void> start() => _run();
+
+  /// The search text changed; searches after the debounce delay.
+  void onQueryChanged(String text) {
+    if (text == _query) return;
+    _query = text;
+    _timer?.cancel();
+    _timer = Timer(debounce, _run);
+  }
+
+  /// The second search box changed; searches after the debounce delay.
+  void onQuery2Changed(String text) {
+    if (text == _query2) return;
+    _query2 = text;
+    _timer?.cancel();
+    _timer = Timer(debounce, _run);
+  }
+
+  /// Search right now (keyboard "search" key), skipping the debounce.
+  void submit() {
+    _timer?.cancel();
+    _run();
+  }
+
+  void setFilter(String column, Object? value) {
+    if (value == null) {
+      if (_filters.remove(column) == null) return;
+    } else {
+      if (_filters[column] == value) return;
+      _filters[column] = value;
+    }
+    _timer?.cancel();
+    _run();
+  }
+
+  void clearFilters() {
+    if (_filters.isEmpty) return;
+    _filters.clear();
+    _timer?.cancel();
+    _run();
+  }
+
+  /// Clears the text and all filters.
+  void clearAll() {
+    _query = '';
+    _query2 = '';
+    _filters.clear();
+    _timer?.cancel();
+    _run();
+  }
+
+  /// Retries the current search.
+  void retry() {
+    _timer?.cancel();
+    _run();
+  }
+
+  /// Values for a filter dropdown, honouring the search text and the other
+  /// active filters.
+  Future<List<Object>> distinctValues(String column) =>
+      repository.distinctValues(column, query: _query, query2: _q2, filters: _filters);
+
+  /// The same with the text to show (booth number + polling station name).
+  Future<List<FilterOption>> filterOptions(String column) =>
+      repository.filterOptions(column, query: _query, query2: _q2, filters: _filters);
+
+  Future<void> _run() async {
+    final gen = ++_generation;
+    _loading = true;
+    _loadingMore = false;
+    _error = null;
+    _notify();
+
+    final query = _query;
+    final query2 = _q2;
+    final filters = Map<String, Object?>.of(_filters);
+    try {
+      final page = await repository.search(
+          query: query, query2: query2, filters: filters, limit: pageSize);
+      if (gen != _generation || _stale) return;
+      _items = page;
+      _resultsFiltered = query.trim().isNotEmpty ||
+          (query2 ?? '').trim().isNotEmpty ||
+          filters.isNotEmpty;
+      _hasMore = page.length == pageSize && page.length < maxLoaded;
+      _total = null; // "counting…" until the count arrives
+      _loading = false;
+      _notify();
+
+      final total = await repository.count(
+          query: query, query2: query2, filters: filters);
+      if (gen != _generation || _stale) return;
+      _total = total;
+      _hasMore = _items.length < total && _items.length < maxLoaded;
+      _notify();
+    } catch (e) {
+      if (gen != _generation || _stale) return;
+      _error = e;
+      _loading = false;
+      _notify();
+    }
+  }
+
+  /// Loads the next page of the current search, if there is one.
+  Future<void> loadMore() async {
+    if (_loading || _loadingMore || !_hasMore || _error != null) return;
+    final gen = _generation;
+    _loadingMore = true;
+    _notify();
+    try {
+      final page = await repository.search(
+        query: _query,
+        query2: _q2,
+        filters: Map<String, Object?>.of(_filters),
+        limit: pageSize,
+        offset: _items.length,
+      );
+      if (gen != _generation || _stale) return;
+      _items = [..._items, ...page];
+      _hasMore = page.length == pageSize &&
+          _items.length < maxLoaded &&
+          (_total == null || _items.length < _total!);
+      _loadingMore = false;
+      _notify();
+    } catch (e) {
+      if (gen != _generation || _stale) return;
+      _loadingMore = false;
+      _hasMore = false;
+      _error = e;
+      _notify();
+    }
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    super.dispose();
+  }
+}

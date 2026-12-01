@@ -1,0 +1,83 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Release signing: never commit these
+android/key.properties
+key.properties
+*.jks
+*.keystore
+
+# Per-customer build (planned): never commit
+customers/
+releases/
+assets/bundled/*
+!assets/bundled/.gitkeep
+*.apk
+*.aab
+
+*.tmp
+android/build/
+
+# Per-customer build settings written by build_customer.ps1
+android/customer.properties
+
+# Tools found on this PC by tools/find_tools.ps1 (machine specific)
+builder_config.json
+
+# ---- clean-upload additions: never publish private or generated data ----
+*.db
+*.sqlite
+*.xlsx
+*.xls
+*.csv
+credentials.txt
+.staging/
+**/.staging/
+__pycache__/
+*.pyc
+.dart_tool/
+last_build.json
+.build_number

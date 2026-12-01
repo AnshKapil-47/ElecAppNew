@@ -1,0 +1,8 @@
+# Copy this file to android/key.properties and fill it in.
+# key.properties is in .gitignore and must NEVER be committed or shared.
+storePassword=YOUR_KEYSTORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=elecsarthi
+# Path to the keystore. Relative paths are relative to android/app/.
+# Absolute example (Windows): C:/Users/you/keys/elecsarthi-release.jks
+storeFile=C:/Users/you/keys/elecsarthi-release.jks

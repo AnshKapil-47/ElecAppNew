@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="builder-token" content="__TOKEN__">
+<title>ElecSarthi APK builder</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1>ElecSarthi APK builder</h1>
+    <p class="sub">Make one encrypted APK for one customer. Everything stays on this computer.</p>
+  </header>
+
+  <section class="card syscheck" id="syscheck" aria-live="polite">
+    <h2>System check <span class="badge" id="sys_badge">checking&hellip;</span></h2>
+    <ul id="sys_list"></ul>
+    <p class="hint hidden" id="sys_help">Something is missing, so <strong>Generate APK</strong> is switched off.
+      Fix the red lines (usually: double-click <code>setup_builder.bat</code> in the project folder), then press <em>Check again</em>.</p>
+    <button type="button" class="ghost" id="sys_again">Check again</button>
+  </section>
+
+  <form id="form" autocomplete="off" novalidate>
+
+    <section class="card">
+      <h2>1. Customer</h2>
+      <label>Customer / candidate name
+        <input id="display_name" type="text" maxlength="80" placeholder="e.g. श्री राम कुमार" autocomplete="off">
+        <span class="msg" id="m_display_name"></span>
+      </label>
+      <label>Customer code
+        <input id="code" type="text" maxlength="40" placeholder="e.g. RAM_KUMAR" autocomplete="off" spellcheck="false">
+        <span class="hint">Letters, numbers and _ only. Used for the folder and the APK file name.</span>
+        <span class="msg" id="m_code"></span>
+      </label>
+      <label>App label <span class="hint inline">(the short name under the app icon)</span>
+        <input id="app_label" type="text" maxlength="30" placeholder="e.g. Ram Kumar Sarthi" autocomplete="off">
+        <span class="msg" id="m_app_label"></span>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>2. Login for this customer</h2>
+      <label>Mobile number
+        <input id="mobile" type="tel" placeholder="e.g. 98765 43210" autocomplete="off">
+        <span class="msg" id="m_mobile"></span>
+      </label>
+      <label>Password
+        <div class="row">
+          <input id="password" type="password" autocomplete="new-password" spellcheck="false" class="grow">
+          <button type="button" id="toggle_pw" class="ghost">Show</button>
+          <button type="button" id="gen_pw" class="ghost">Generate new</button>
+        </div>
+        <span class="hint">At least 10 characters with letters and numbers. A strong one is generated for you; you can type your own.</span>
+        <span class="msg" id="m_password"></span>
+      </label>
+      <label>Validity <span class="hint inline">(required: the app stops working after this day)</span>
+        <div class="row">
+          <select id="validity" class="grow">
+            <option value="">Choose&hellip;</option>
+            <option value="1">1 month</option>
+            <option value="2">2 months</option>
+            <option value="3">3 months</option>
+            <option value="6">6 months</option>
+            <option value="custom">Custom end date&hellip;</option>
+          </select>
+          <input id="valid_until" type="date" class="hidden">
+        </div>
+        <span class="hint">Valid until 23:59:59 IST on the end date. To renew, build a new APK for the same customer and install it over the old one.</span>
+        <span class="msg" id="m_validity"></span>
+      </label>
+      <label class="check hidden" id="keep_row">
+        <input type="checkbox" id="keep_password">
+        <span>Keep this customer's existing password (the login stays the same after the update)</span>
+      </label>
+      <p class="note hidden" id="exists_note">A customer with this code already exists. Building will replace it.</p>
+    </section>
+
+    <section class="card">
+      <h2>3. Look</h2>
+      <div class="photos">
+        <div class="photo">
+          <h3>Photo 1 &mdash; Splash screen <span class="hint inline">(full screen, about 3 sec) &middot; optional</span></h3>
+          <div class="phone" id="phone"><img id="p1_img" alt="" hidden><span id="p1_empty" class="empty">No splash screen</span></div>
+          <input id="photo1" type="file" accept="image/png,image/jpeg">
+          <div class="seg" role="radiogroup" aria-label="Splash image fit">
+            <label><input type="radio" name="photo1_fit" value="fill" checked> <span>Fill</span></label>
+            <label><input type="radio" name="photo1_fit" value="fit"> <span>Fit</span></label>
+          </div>
+          <span class="hint" id="fit_hint">Fill: covers the whole screen, the edges may be cropped.</span>
+          <span class="hint">Use a portrait image, ideally 1080&times;1920.</span>
+          <button type="button" id="p1_remove" class="ghost hidden">Remove Photo 1</button>
+          <span class="msg" id="m_photo1"></span>
+        </div>
+        <div class="photo">
+          <h3>Photo 2 &mdash; Login photo <span class="hint inline">(required)</span></h3>
+          <div class="phone mock" id="mock">
+            <div class="sq" id="mock_sq"><img id="p2_img" alt="" hidden><span id="p2_initial">?</span></div>
+            <div class="mname" id="mock_name">Name</div>
+            <div class="mcard"><i></i><i></i><b id="mock_btn"></b></div>
+          </div>
+          <input id="photo2" type="file" accept="image/png,image/jpeg">
+          <span class="hint">Shown whole (not cropped), also used for the app bar, the slips and the launcher icon.</span>
+          <span class="msg" id="m_photo2"></span>
+        </div>
+      </div>
+      <div class="colorrow">
+        <label class="colorlabel">Theme colour
+          <input id="theme_color" type="color" value="#3949ab">
+        </label>
+        <input id="theme_hex" type="text" maxlength="7" value="#3949AB" spellcheck="false" class="hex">
+        <div class="presets" id="presets"></div>
+      </div>
+      <span class="msg" id="m_theme_color"></span>
+    </section>
+
+    <section class="card">
+      <h2>4. Voter data</h2>
+      <label>Plain .db file <span class="hint inline">(made from Excel; this tool encrypts it)</span>
+        <input id="db" type="file" accept=".db,.sqlite,.sqlite3">
+      </label>
+      <div class="progress hidden" id="db_progress"><div class="bar"><div id="db_bar"></div></div><span id="db_pct"></span></div>
+      <div id="check" class="check_panel hidden" aria-live="polite"></div>
+    </section>
+
+    <section class="card" id="slip_card">
+      <h2>5. Slip design <span class="hint inline">(optional) &middot; printed on Bluetooth, Print and Share slips</span></h2>
+      <div class="slipgrid">
+        <div class="slipform">
+          <label>Party name <span class="hint inline">(top line, largest)</span>
+            <input id="slip_party" type="text" maxlength="120" autocomplete="off" placeholder="e.g. भारतीय जनता पार्टी">
+            <span class="msg" id="m_slip_party"></span>
+          </label>
+          <label>Constituency / election name
+            <input id="slip_election" type="text" maxlength="160" autocomplete="off" placeholder="e.g. अमरोहा विधानसभा चुनाव 2026">
+            <span class="msg" id="m_slip_election"></span>
+          </label>
+          <label>Leader name <span class="hint inline">(under the leader photo)</span>
+            <input id="slip_leader_name" type="text" maxlength="80" autocomplete="off">
+            <span class="msg" id="m_slip_leader_name"></span>
+          </label>
+          <label>Voting date &amp; time text <span class="hint inline">(under &ldquo;चुनाव चिन्ह&rdquo;; Enter makes a new line)</span>
+            <textarea id="slip_vote_time" rows="2" maxlength="160" placeholder="e.g. मतदान: 25 मई 2026, सुबह 7 से शाम 6 बजे"></textarea>
+            <span class="msg" id="m_slip_vote_time"></span>
+          </label>
+          <label>Slip title
+            <input id="slip_title" type="text" maxlength="60" autocomplete="off" value="Voter Slip">
+            <span class="msg" id="m_slip_title"></span>
+          </label>
+          <label>Footer <span class="hint inline">(optional)</span>
+            <input id="slip_footer" type="text" maxlength="160" autocomplete="off" placeholder="e.g. कृपया मतदान अवश्य करें">
+            <span class="msg" id="m_slip_footer"></span>
+          </label>
+          <div class="slipimgs">
+            <div class="slipimg">
+              <strong>Leader photo</strong>
+              <div class="thumb" id="sl_thumb"><img id="sl_img" alt="" hidden><span class="empty" id="sl_empty">none</span></div>
+              <input id="slip_leader" type="file" accept="image/png,image/jpeg">
+              <button type="button" id="sl_remove" class="ghost hidden">Remove</button>
+              <span class="msg" id="m_slip_leader"></span>
+            </div>
+            <div class="slipimg">
+              <strong>Party symbol</strong>
+              <div class="thumb" id="ss_thumb"><img id="ss_img" alt="" hidden><span class="empty" id="ss_empty">none</span></div>
+              <input id="slip_symbol" type="file" accept="image/png,image/jpeg">
+              <button type="button" id="ss_remove" class="ghost hidden">Remove</button>
+              <span class="msg" id="m_slip_symbol"></span>
+            </div>
+          </div>
+        </div>
+        <div class="slippreview">
+          <strong>Printer preview <span class="hint inline">(exactly black &amp; white, as printed)</span></strong>
+          <div class="seg small" id="style_seg" title="The style the Print button starts with on the phones; the worker can switch it on the slip screen.">
+            <label><input type="radio" name="slip_style" value="photo" checked> <span>With photo &amp; symbol (default)</span></label>
+            <label><input type="radio" name="slip_style" value="details"> <span>Details only</span></label>
+          </div>
+          <div class="paper" id="paper"><canvas id="slip_canvas" width="384" height="200"></canvas></div>
+          <div class="seg small">
+            <label><input type="radio" name="slip_zoom" value="1" checked> <span>Real size</span></label>
+            <label><input type="radio" name="slip_zoom" value="2"> <span>2&times;</span></label>
+          </div>
+          <label class="check"><input type="checkbox" id="slip_dark"> <span>Show &ldquo;dark printing&rdquo;</span></label>
+          <span class="hint" id="slip_hint">Upload the .db file to see the first voter on the slip.</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card go">
+      <label class="check big">
+        <input type="checkbox" id="confirm" disabled>
+        <span>I checked this is the correct data for this customer</span>
+      </label>
+      <button type="submit" id="go" class="primary" disabled>Generate APK</button>
+      <p class="hint" id="go_hint">Upload the .db file and tick the box above to enable the button.</p>
+    </section>
+  </form>
+
+  <section class="card hidden" id="building" aria-live="polite">
+    <h2>Building</h2>
+    <p class="stepline"><strong id="step_text"></strong> <span id="step_label"></span></p>
+    <div class="bar indeterminate"><div id="step_bar"></div></div>
+    <p class="detail" id="step_detail"></p>
+  </section>
+
+  <section class="card error hidden" id="failed">
+    <h2>The build failed</h2>
+    <p id="fail_text"></p>
+    <p class="fixline hidden" id="fail_fix"></p>
+    <p class="hint">Nothing was left behind in the app folder. Fix the problem, upload the .db file again and retry.</p>
+    <details><summary>Show details</summary><pre id="fail_log"></pre></details>
+  </section>
+
+  <section class="card done hidden" id="done">
+    <h2>APK ready</h2>
+    <div class="donephotos"><figure><div class="phone small" id="d_phone"><img id="d_p1" alt="" hidden><span class="empty" id="d_p1_none">No splash</span></div><figcaption id="d_p1_cap">Photo 1</figcaption></figure>
+      <figure><div class="sq small"><img id="d_p2" alt=""></div><figcaption>Photo 2 (login)</figcaption></figure>
+      <figure><div class="paper small"><img id="d_slip" alt=""></div><figcaption id="d_slip_cap">Slip</figcaption></figure></div>
+    <dl id="done_info"></dl>
+    <button type="button" id="download" class="primary">Download APK</button>
+    <div class="login">
+      <h3>Login to give the customer</h3>
+      <div class="loginrow"><span class="k">Mobile</span><code id="r_mobile"></code><button type="button" class="ghost" data-copy="r_mobile">Copy</button></div>
+      <div class="loginrow"><span class="k">Password</span><code id="r_password"></code><button type="button" class="ghost" data-copy="r_password">Copy</button></div>
+      <p class="hint">Also saved in <code>customers\&lt;CODE&gt;\credentials.txt</code>. The APK is in <code>releases\&lt;CODE&gt;\</code>.</p>
+    </div>
+  </section>
+</main>
+
+<dialog id="overwrite">
+  <form method="dialog">
+    <h3>Customer exists</h3>
+    <p>A customer with this code already exists. <strong>Overwrite and rebuild?</strong></p>
+    <div class="row end">
+      <button value="cancel" class="ghost" id="ow_no">Cancel</button>
+      <button value="ok" class="primary" id="ow_yes">Overwrite and rebuild</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/static/slip_preview.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
