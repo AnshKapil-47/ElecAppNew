@@ -381,6 +381,10 @@ class _SearchScreenState extends State<SearchScreen> {
                                 VoterRepository.ageGroupFilter,
                                 null,
                               );
+                              _search.setFilter(
+                                VoterRepository.hasMobileFilter,
+                                null,
+                              );
                             },
                       child: const Text('Clear'),
                     ),
@@ -390,6 +394,7 @@ class _SearchScreenState extends State<SearchScreen> {
               for (final c in repo.filterableColumns)
                 if (c.columnName != _genderColumn) _filterTile(c),
               _ageTile(),
+              _mobileTile(),
             ],
           ),
         ),
@@ -419,6 +424,18 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
+  Widget _mobileTile() {
+    final on = _search.filters[VoterRepository.hasMobileFilter] == true;
+    return SwitchListTile(
+      key: const ValueKey('filter-has-mobile'),
+      title: const Text('मोबाइल / Has phone'),
+      subtitle: const Text('Only voters with a mobile number'),
+      value: on,
+      onChanged: (v) =>
+          _search.setFilter(VoterRepository.hasMobileFilter, v ? true : null),
+    );
+  }
+
   Widget _ageTile() {
     final g = ageGroupByKey(_search.filters[VoterRepository.ageGroupFilter]);
     return ListTile(
@@ -438,14 +455,13 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  /// Gender is a quick chip, so the filter sheet skips it.
+  /// Gender is the cycling button under the search boxes, so the filter sheet skips it.
   static const _genderColumn = 'gender';
   static const _male = 'पुरुष';
   static const _female = 'महिला';
 
-  int get _otherFilterCount => _search.filters.keys
-      .where((k) => k != _genderColumn && k != VoterRepository.hasMobileFilter)
-      .length;
+  int get _otherFilterCount =>
+      _search.filters.keys.where((k) => k != _genderColumn).length;
 
   // ---- the action buttons of a card
 
@@ -487,7 +503,6 @@ class _SearchScreenState extends State<SearchScreen> {
     final scheme = theme.colorScheme;
     final onPrimary = scheme.onPrimary;
     final gender = _search.filters[_genderColumn];
-    final hasMobile = _search.filters[VoterRepository.hasMobileFilter] == true;
     final voters = repo.meta.voterCount;
     final ward = repo.meta.wardNo;
     final headline = [
@@ -646,52 +661,9 @@ class _SearchScreenState extends State<SearchScreen> {
                       height: 50,
                       child: Row(
                         children: [
-                          Expanded(
-                            child: ListView(
-                              scrollDirection: Axis.horizontal,
-                              padding: const EdgeInsets.fromLTRB(14, 7, 6, 7),
-                              children: [
-                                _quickChip(
-                                  'quick-all',
-                                  'सभी / All',
-                                  gender == null && !hasMobile,
-                                  () {
-                                    _search.setFilter(_genderColumn, null);
-                                    _search.setFilter(
-                                      VoterRepository.hasMobileFilter,
-                                      null,
-                                    );
-                                  },
-                                ),
-                                _quickChip(
-                                  'quick-male',
-                                  'पुरुष / Male',
-                                  gender == _male,
-                                  () => _search.setFilter(
-                                    _genderColumn,
-                                    gender == _male ? null : _male,
-                                  ),
-                                ),
-                                _quickChip(
-                                  'quick-female',
-                                  'महिला / Female',
-                                  gender == _female,
-                                  () => _search.setFilter(
-                                    _genderColumn,
-                                    gender == _female ? null : _female,
-                                  ),
-                                ),
-                                _quickChip(
-                                  'quick-mobile',
-                                  'मोबाइल / Has phone',
-                                  hasMobile,
-                                  () => _search.setFilter(
-                                    VoterRepository.hasMobileFilter,
-                                    hasMobile ? null : true,
-                                  ),
-                                ),
-                              ],
-                            ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
+                            child: _genderButton(gender),
                           ),
                           Padding(
                             padding: const EdgeInsets.only(right: 12),
@@ -767,30 +739,32 @@ class _SearchScreenState extends State<SearchScreen> {
           boxKey: box == VoiceTarget.name ? 'name' : 'detail',
         );
 
-  Widget _quickChip(
-    String key,
-    String label,
-    bool selected,
-    VoidCallback onTap,
-  ) {
+  /// ONE button that cycles All -> Male -> Female -> All on every tap (the `gender` filter).
+  Widget _genderButton(Object? gender) {
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(
-        key: ValueKey(key),
-        label: Text(label),
-        selected: selected,
-        showCheckmark: false,
-        selectedColor: Colors.white,
-        backgroundColor: scheme.onPrimary.withValues(alpha: 0.16),
-        side: BorderSide.none,
-        labelStyle: TextStyle(
-          fontWeight: FontWeight.w700,
-          color: selected
-              ? readableOn(scheme.primary, Colors.white)
-              : scheme.onPrimary,
-        ),
-        onSelected: (_) => onTap(),
+    final (icon, label) = switch (gender) {
+      _male => (Icons.male, 'पुरुष / Male'),
+      _female => (Icons.female, 'महिला / Female'),
+      _ => (Icons.people_alt_outlined, 'सभी / All'),
+    };
+    final active = gender != null;
+    final fg = active
+        ? Color.lerp(readableOn(scheme.primary, Colors.white), Colors.black, 0.4)!
+        : scheme.onPrimary;
+    return ActionChip(
+      key: const ValueKey('gender-button'),
+      avatar: Icon(icon, size: 20, color: fg),
+      label: Text(label,
+          style: TextStyle(color: fg, fontWeight: FontWeight.w700)),
+      backgroundColor: active ? Colors.white : Colors.transparent,
+      side: BorderSide(color: scheme.onPrimary.withValues(alpha: 0.8)),
+      onPressed: () => _search.setFilter(
+        _genderColumn,
+        switch (gender) {
+          _male => _female,
+          _female => null,
+          _ => _male,
+        },
       ),
     );
   }

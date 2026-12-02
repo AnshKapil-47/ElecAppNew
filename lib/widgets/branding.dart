@@ -15,6 +15,17 @@ ThemeData buildTheme(int seedColor) {
   final (primary, onPrimary) = brandPrimary(Color(seedColor));
   final scheme = seeded.copyWith(primary: primary, onPrimary: onPrimary);
   const radius = BorderRadius.all(Radius.circular(14));
+  // The customer's colour is often too light to be TEXT on a white surface (saffron, yellow,
+  // light blue). Everything that draws coloured text or lines on white (outlined / text
+  // buttons, dialog actions, sheet buttons) uses this darkened version (contrast >= 4.5).
+  final onWhite = readableOn(primary, Colors.white);
+  const dialogText = Color(0xFF1B1B1F);
+  // A filled button in a very light colour (white, pale yellow) would vanish on a white
+  // surface: then it becomes a dark shade of the same hue with white text.
+  final lightBrand = _contrast(primary, Colors.white) < 3;
+  final filledBg =
+      lightBrand ? Color.lerp(onWhite, Colors.black, 0.45)! : primary;
+  final filledFg = lightBrand ? Colors.white : onPrimary;
   return ThemeData(
     colorScheme: scheme,
     useMaterial3: true,
@@ -44,19 +55,60 @@ ThemeData buildTheme(int seedColor) {
           borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
       focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(28),
-          borderSide: BorderSide(color: scheme.primary, width: 2)),
+          borderSide: BorderSide(color: onWhite, width: 2)),
+      // the label / icons of a focused field would otherwise be the raw (maybe white) colour
+      floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) => TextStyle(
+          color: states.contains(WidgetState.focused)
+              ? onWhite
+              : const Color(0xFF49454F))),
+      prefixIconColor: WidgetStateColor.resolveWith((states) =>
+          states.contains(WidgetState.focused) ? onWhite : const Color(0xFF49454F)),
+    ),
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: onWhite,
+      selectionHandleColor: onWhite,
+      selectionColor: onWhite.withValues(alpha: 0.3),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: onWhite, linearTrackColor: onWhite.withValues(alpha: 0.18)),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected) ? Colors.white : const Color(0xFF79747E)),
+      trackColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected) ? onWhite : const Color(0xFFE6E0E9)),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
+        backgroundColor: filledBg,
+        foregroundColor: filledFg,
         shape: const RoundedRectangleBorder(borderRadius: radius),
         textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
+        foregroundColor: onWhite,
+        iconColor: onWhite,
+        side: BorderSide(color: onWhite.withValues(alpha: 0.6)),
         shape: const RoundedRectangleBorder(borderRadius: radius),
       ),
     ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: onWhite, iconColor: onWhite),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: const TextStyle(
+          color: dialogText, fontSize: 20, fontWeight: FontWeight.w600),
+      contentTextStyle: const TextStyle(color: dialogText, fontSize: 15),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      modalBackgroundColor: Colors.white,
+    ),
+    listTileTheme: const ListTileThemeData(textColor: dialogText),
     chipTheme: ChipThemeData(
       shape: const StadiumBorder(),
       side: BorderSide.none,
@@ -65,7 +117,14 @@ ThemeData buildTheme(int seedColor) {
       labelStyle: TextStyle(color: scheme.onPrimaryContainer),
       iconTheme: IconThemeData(color: scheme.onPrimaryContainer),
     ),
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    // dark bar, white text, light action: readable whatever the theme colour is
+    snackBarTheme: const SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: Color(0xFF323232),
+      contentTextStyle: TextStyle(color: Colors.white, fontSize: 14),
+      actionTextColor: Color(0xFFFFE082),
+      closeIconColor: Colors.white,
+    ),
   );
 }
 

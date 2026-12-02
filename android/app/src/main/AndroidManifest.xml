@@ -1,14 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Bluetooth printing to an already-paired printer (classic SPP). No scanning,
-         no location, and never INTERNET. Android 12+ asks for BLUETOOTH_CONNECT
-         ("Nearby devices"); older versions use the two normal permissions. -->
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- only used to cancel a running discovery before connecting; the app never scans
-         (neverForLocation: no location is derived from Bluetooth) -->
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
-        android:usesPermissionFlags="neverForLocation" />
+    <!-- Bluetooth printing to an already-paired printer (classic SPP). These two legacy
+         permissions are granted AUTOMATICALLY at install (targetSdk 30), so the app never
+         shows a permission dialog. No BLUETOOTH_CONNECT / SCAN, no location, never INTERNET. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <application
         android:label="${appLabel}"
@@ -64,6 +59,8 @@
         <!-- WhatsApp / WhatsApp Business: only to see which one is installed. -->
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
+        <!-- The Google app (voice search settings page / offline voice pack): package visibility. -->
+        <package android:name="com.google.android.googlequicksearchbox" />
         <!-- Voice search: only to see whether a speech recogniser exists (no audio permission). -->
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH"/>

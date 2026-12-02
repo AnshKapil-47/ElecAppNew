@@ -122,8 +122,9 @@ class _VoterDetailScreenState extends State<VoterDetailScreen> {
     final title = repo.titleColumn == null ? '' : voter.text(repo.titleColumn!);
     final subtitle =
         repo.subtitleColumn == null ? '' : voter.text(repo.subtitleColumn!).trim();
-    final voterId = voter.text('voter_id').trim();
-    final ageGender = ageGenderText(voter);
+    // header = the voter's name and the relative's name only (Hindi + English)
+    final relHi = voter.text('relative_name_hi').trim();
+    final relEn = voter.text('relative_name_en').trim();
     final familyColumn = repo.familyColumn;
     final hasFamily = familyColumn != null && voter.text(familyColumn).isNotEmpty;
     final groups = detailGroups(repo, voter);
@@ -173,25 +174,18 @@ class _VoterDetailScreenState extends State<VoterDetailScreen> {
                                     style: theme.textTheme.titleSmall?.copyWith(
                                         color: scheme.onPrimary.withValues(alpha: 0.9),
                                         letterSpacing: 0.3)),
-                              if (voterId.isNotEmpty) ...[
+                              if (relHi.isNotEmpty || relEn.isNotEmpty) ...[
                                 const SizedBox(height: 10),
-                                Row(children: [
-                                  VoterIdBadge(voterId, large: true),
-                                  const Spacer(),
-                                  if (ageGender.isNotEmpty)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 5),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: Text(ageGender,
-                                          style: TextStyle(
-                                              fontWeight: FontWeight.w800,
-                                              color: genderColor(voter))),
-                                    ),
-                                ]),
+                                if (relHi.isNotEmpty)
+                                  Text(relHi,
+                                      style: theme.textTheme.titleMedium?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                          color: scheme.onPrimary)),
+                                if (relEn.isNotEmpty)
+                                  Text(relEn,
+                                      style: theme.textTheme.titleSmall?.copyWith(
+                                          color: scheme.onPrimary.withValues(alpha: 0.9),
+                                          letterSpacing: 0.3)),
                               ],
                             ],
                           ),

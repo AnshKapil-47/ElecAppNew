@@ -69,15 +69,6 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        printer?.onPermissionResult(requestCode, grantResults)
-    }
-
     /**
      * Streams a bundled asset to [dest] in small chunks (never the whole file in
      * memory), reporting progress to Dart. The bytes are copied as they are: the
