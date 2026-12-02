@@ -3,17 +3,15 @@
 Original plan: `ElecSarthi Offline App — Build Plan.md` (v1.0 import-based model; see git tag/commit "v1.0 working import-based app"). Flutter, Android only, package `com.elecsarthi.elecsarthi`.
 
 ## Non-negotiables
-- **Fully offline, no runtime permissions** (see "No runtime permissions, targetSdk 30"). Never add the INTERNET permission (main manifest; check the merged release manifest). No network packages, no backend. Never add RECORD_AUDIO either: voice search uses the Google app's own recogniser (see "Voice search and sound-alike search"). `verify-apk` checks both.
+- **Fully offline.** Never add the INTERNET permission (main manifest; check the merged release manifest). No network packages, no backend. Never add RECORD_AUDIO either: voice search uses the Google app's own recogniser (see "Voice search and sound-alike search"). `verify-apk` checks both.
 - **Voter data is encrypted.** Never decrypt a database to a file. Never store the password, a password hash or the key in the APK, in git or in logs.
 - Customer data, passwords, keystores, `customers/`, `releases/`, `build/symbols/`, `assets/bundled/*` are git-ignored. Never commit them.
 - Packages (no extra Bluetooth package, see below): sqflite_sqlcipher, cryptography (+ cryptography_flutter, native PBKDF2), flutter_secure_storage, path_provider, path, printing, share_plus. No file_picker.
 
-## No runtime permissions, targetSdk 30 (why)
-- The app NEVER shows an Android permission dialog. `targetSdk = 30` (Android 11) in `android/app/build.gradle.kts` on purpose (compileSdk stays latest): with target <= 30 the legacy `BLUETOOTH` / `BLUETOOTH_ADMIN` permissions are install-time grants on EVERY Android version (12-16 too), so connecting to an already-paired printer needs no "Nearby devices" prompt and no location. The app is sideloaded, so Google Play's target-API rule does not apply (lint check `ExpiredTargetSdkVersion` is disabled in build.gradle.kts, otherwise the release build stops).
-- Manifest: ONLY `BLUETOOTH` + `BLUETOOTH_ADMIN` (no maxSdkVersion). No BLUETOOTH_CONNECT / BLUETOOTH_SCAN / location / INTERNET / RECORD_AUDIO. (Android itself lists implicit BLUETOOTH_CONNECT/SCAN as REVOKED_COMPAT split-permissions for target < 31; they are never requested and never prompt.) Never add a `requestPermissions` call, never raise targetSdk without re-checking this.
-- No permission code exists in Dart/Kotlin any more (no `BtPermission`, no `permissionState`/`requestPermission`, no `onRequestPermissionsResult`). The app does not scan or cancel discovery: it just connects to the chosen paired printer.
-- Target 30 means package visibility is enforced: `<queries>` lists WhatsApp, WhatsApp Business, the Google app, `RECOGNIZE_SPEECH` and `PROCESS_TEXT`. Add a `<queries>` entry for anything new that is looked up by package or intent.
-- Install on Android 14+/15+: apps with targetSdk < 23 / < 24 are refused; 30 is fine, and the Android 16 emulator showed no "older version" warning at install or launch.
+## targetSdk: keep the latest (tried 30, it FAILED)
+- `targetSdk = flutter.targetSdkVersion` (latest). Do NOT lower it. We tried `targetSdk = 30` to avoid the Bluetooth permission dialog (legacy BLUETOOTH/BLUETOOTH_ADMIN are install-time grants for target <= 30), but real phones then showed Google Play Protect "Unsafe app blocked: This app was built for an older version of Android" at install (user can only tap "Install anyway"). That is worse than one permission prompt, so it was reverted.
+- Consequence: on Android 12+ Bluetooth printing needs the one-time "Nearby devices" (BLUETOOTH_CONNECT) runtime prompt, as before; the code for it (`BtPermission`, request/permanentlyDenied states, "Open app settings") is kept. Manifest: `BLUETOOTH`/`BLUETOOTH_ADMIN` (maxSdk 30), `BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN` (neverForLocation). Still no INTERNET, location or RECORD_AUDIO.
+- `<queries>` also lists the Google app package (voice settings / offline voice pack).
 
 ## One APK per customer (current model)
 - One customer = one dataset = one APK, built by `tools/build_customer.ps1` (Phase E). The customer and all booth workers use the same mobile number + password.
@@ -78,7 +76,7 @@ Original plan: `ElecSarthi Offline App — Build Plan.md` (v1.0 import-based mod
 - Connection: Dart decides the ORDER (`connectWithFallback`: remembered method first, then secure SPP, insecure SPP, reflection `createRfcommSocket(1)`; whole sequence twice; stops at once for Bluetooth-off) so it is unit tested; Kotlin `open(address, method)` tries exactly one method (7 s timeout, `getRemoteDevice`, always closes). The method that worked is saved in `PrinterSettings.method`.
 - The device list is UNFILTERED (`sortPairedDevices` only orders: likely printers by name first). `PrinterSetupScreen` always shows the real reason (Bluetooth off / 0 paired) and has Refresh, Open Bluetooth settings, manual MAC entry, and the diagnostics screen (`PrinterDiagnosticsScreen`: Bluetooth/Android/every bonded device with type+class+SPP, chosen printer, method, last connection).
 - The Bluetooth link is OUR Kotlin code (`BluetoothPrinterChannel.kt`), NOT a package: `print_bluetooth_thermal` was evaluated and rejected (its manifest adds INTERNET, plus web/Windows/image dependencies). No BLE (no package does it reliably; the printers are SPP anyway).
-- Manifest: `BLUETOOTH` / `BLUETOOTH_ADMIN` only, `uses-feature bluetooth required=false`. No scan, no location, no INTERNET. Only already-paired devices can be used.
+- Manifest: see "targetSdk" above. Only already-paired devices can be used.
 - Build: `customer_input.json` keys `slip_party ... slip_footer`, `slip_leader_photo` (max 800 px / 200 KB), `slip_symbol` (max 600 px / 150 KB), checked/EXIF-stripped like the photos; `verify-apk --slip-files`; web builder section "5. Slip design" (live printer preview in the page, `/font/slip.ttf` serves the same bundled font).
 
 ## Mobile numbers and WhatsApp slips

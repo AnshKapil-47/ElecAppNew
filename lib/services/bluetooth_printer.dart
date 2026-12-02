@@ -11,6 +11,8 @@ import 'secure_store.dart';
 enum PrinterProblem {
   unsupported,
   bluetoothOff,
+  permissionDenied,
+  permissionPermanentlyDenied,
   notPaired,
   unreachable,
   writeFailed,
@@ -28,6 +30,11 @@ class BluetoothPrintException implements Exception {
           'This phone has no Bluetooth, so it cannot print to a Bluetooth printer.',
         PrinterProblem.bluetoothOff =>
           'Bluetooth is off. Turn Bluetooth on and try again.',
+        PrinterProblem.permissionDenied =>
+          'Bluetooth permission was denied. Allow "Nearby devices" when the phone asks.',
+        PrinterProblem.permissionPermanentlyDenied =>
+          'Bluetooth permission is blocked. Open the app settings and allow '
+              '"Nearby devices" (Permissions > Nearby devices > Allow).',
         PrinterProblem.notPaired =>
           'No printer is chosen. Pair the printer in the phone Bluetooth settings, '
               'then choose it in the printer screen.',
@@ -109,6 +116,15 @@ List<PairedPrinter> sortPairedDevices(List<PairedPrinter> devices) {
   return [...printers, ...others];
 }
 
+/// Permission state for Bluetooth (Android 12+ "Nearby devices"; always granted before).
+enum BtPermission { granted, denied, permanentlyDenied }
+
+BtPermission parsePermission(Object? v) => switch (v) {
+      'granted' => BtPermission.granted,
+      'permanentlyDenied' => BtPermission.permanentlyDenied,
+      _ => BtPermission.denied,
+    };
+
 /// What the "i" panel shows.
 class PrinterDiagnostics {
   const PrinterDiagnostics({
@@ -117,6 +133,9 @@ class PrinterDiagnostics {
     this.phone = '',
     this.supported = false,
     this.enabled = false,
+    this.permission = BtPermission.denied,
+    this.connectGranted = false,
+    this.scanGranted = false,
     this.bonded = const [],
     this.error = '',
   });
@@ -126,6 +145,9 @@ class PrinterDiagnostics {
   final String phone;
   final bool supported;
   final bool enabled;
+  final BtPermission permission;
+  final bool connectGranted;
+  final bool scanGranted;
   final List<PairedPrinter> bonded;
   final String error;
 
@@ -136,6 +158,9 @@ class PrinterDiagnostics {
         phone: '${m['phone'] ?? ''}',
         supported: m['supported'] == true,
         enabled: m['enabled'] == true,
+        permission: parsePermission(m['permission']),
+        connectGranted: m['connectGranted'] == true,
+        scanGranted: m['scanGranted'] == true,
         bonded: [
           for (final e in (m['bonded'] as List?) ?? const [])
             if (e is Map) PairedPrinter.fromMap(e),
@@ -152,7 +177,8 @@ class PrinterDiagnostics {
         'Android: $androidRelease (API $sdk)',
         'Bluetooth in this phone: ${supported ? 'yes' : 'NO'}',
         'Bluetooth is: ${enabled ? 'ON' : 'OFF'}',
-        'Permissions asked from the user: none (legacy BLUETOOTH, granted at install)',
+        'Permission (Nearby devices): ${permission.name}',
+        'CONNECT granted: ${connectGranted ? 'yes' : 'NO'}   SCAN granted: ${scanGranted ? 'yes' : 'no'}',
         'Paired (bonded) devices: ${bonded.length}',
         if (error.isNotEmpty) 'Error reading devices: $error',
         for (final d in bonded)
@@ -199,18 +225,24 @@ abstract class BluetoothPrinter {
   /// True when this phone has Bluetooth at all.
   Future<bool> isSupported();
 
+  Future<BtPermission> permissionState();
+
+  /// Shows the system permission dialog when needed; returns the state afterwards.
+  Future<BtPermission> requestPermission();
+
   Future<bool> isEnabled();
 
   /// EVERY bonded device, unfiltered. Throws [BluetoothPrintException]
-  /// (bluetoothOff, unsupported...).
+  /// (bluetoothOff, permissionDenied...).
   Future<List<PairedPrinter>> pairedDevices();
 
   Future<PrinterDiagnostics> diagnostics();
 
+  Future<void> openAppSettings();
   Future<void> openBluetoothSettings();
 
   /// ONE connection attempt with [method]; throws [BluetoothPrintException] on failure.
-  /// The native side times out and closes what it opened.
+  /// The native side cancels discovery first, times out, and closes what it opened.
   Future<void> open(String address, ConnectMethod method);
 
   /// Writes [bytes] and waits until they are handed to the printer.
@@ -222,7 +254,7 @@ abstract class BluetoothPrinter {
 /// Tries [preferred] (the method that worked last time for this printer) first, then the
 /// others in the fixed order secure, insecure, reflection; when all fail it waits a moment
 /// and goes through them once more. Stops at once for problems a retry cannot fix
-/// (Bluetooth off, no Bluetooth). Remember [ConnectResult.method] for next time.
+/// (Bluetooth off, permission). Remember [ConnectResult.method] for next time.
 Future<ConnectResult> connectWithFallback(
   BluetoothPrinter printer,
   String address, {
@@ -266,11 +298,17 @@ class NoBluetoothPrinter implements BluetoothPrinter {
   @override
   Future<bool> isSupported() async => false;
   @override
+  Future<BtPermission> permissionState() async => BtPermission.denied;
+  @override
+  Future<BtPermission> requestPermission() async => BtPermission.denied;
+  @override
   Future<bool> isEnabled() async => false;
   @override
   Future<List<PairedPrinter>> pairedDevices() => throw _no;
   @override
   Future<PrinterDiagnostics> diagnostics() async => const PrinterDiagnostics();
+  @override
+  Future<void> openAppSettings() async {}
   @override
   Future<void> openBluetoothSettings() async {}
   @override
@@ -300,6 +338,9 @@ class PlatformBluetoothPrinter implements BluetoothPrinter {
   static PrinterProblem _problem(PlatformException e) => switch (e.code) {
         'NO_BLUETOOTH' => PrinterProblem.unsupported,
         'BT_OFF' => PrinterProblem.bluetoothOff,
+        'NO_PERMISSION' => e.message == 'permanentlyDenied'
+            ? PrinterProblem.permissionPermanentlyDenied
+            : PrinterProblem.permissionDenied,
         'NOT_PAIRED' => PrinterProblem.notPaired,
         'CONNECT_FAILED' => PrinterProblem.unreachable,
         _ => PrinterProblem.writeFailed,
@@ -307,6 +348,14 @@ class PlatformBluetoothPrinter implements BluetoothPrinter {
 
   @override
   Future<bool> isSupported() => _call<bool>('isSupported');
+
+  @override
+  Future<BtPermission> permissionState() async =>
+      parsePermission(await _call<String>('permissionState'));
+
+  @override
+  Future<BtPermission> requestPermission() async =>
+      parsePermission(await _call<String>('requestPermission'));
 
   @override
   Future<bool> isEnabled() => _call<bool>('bluetoothEnabled');
@@ -323,6 +372,9 @@ class PlatformBluetoothPrinter implements BluetoothPrinter {
   @override
   Future<PrinterDiagnostics> diagnostics() async =>
       PrinterDiagnostics.fromMap(await _call<Map<Object?, Object?>>('diagnostics'));
+
+  @override
+  Future<void> openAppSettings() => _call<bool>('openAppSettings');
 
   @override
   Future<void> openBluetoothSettings() => _call<bool>('openBluetoothSettings');
@@ -472,6 +524,13 @@ Future<ConnectResult> printSlipsOverBluetooth(
   final cmds = buildPrintJob(slips,
       compat: settings.compat, dark: settings.dark, feedLines: 4);
   final total = cmds.fold<int>(0, (a, c) => a + c.length);
+  var state = await printer.permissionState();
+  if (state != BtPermission.granted) state = await printer.requestPermission();
+  if (state != BtPermission.granted) {
+    throw BluetoothPrintException(state == BtPermission.permanentlyDenied
+        ? PrinterProblem.permissionPermanentlyDenied
+        : PrinterProblem.permissionDenied);
+  }
   final connected = await connectWithFallback(printer, settings.address!,
       preferred: settings.method, pause: retryPause);
   try {

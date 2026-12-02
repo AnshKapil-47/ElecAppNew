@@ -40,11 +40,6 @@ android {
         noCompress += "enc"
     }
 
-    lint {
-        // Play Store rule only (target API >= 33); this app is sideloaded with targetSdk 30 on purpose.
-        disable += "ExpiredTargetSdkVersion"
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -56,10 +51,7 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
-        // Deliberately 30 (Android 11), NOT the latest: with target 30 the legacy BLUETOOTH /
-        // BLUETOOTH_ADMIN permissions are install-time grants on every Android version, so the
-        // app never shows a permission dialog. The app is sideloaded (no Play Store target-API rule).
-        targetSdk = 30
+        targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         // The name under the launcher icon (customer.properties: appLabel).

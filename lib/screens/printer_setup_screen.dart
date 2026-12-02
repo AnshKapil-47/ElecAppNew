@@ -16,7 +16,7 @@ final RegExp _mac = RegExp(r'^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$');
 
 /// Pick the Bluetooth printer (once), set paper width / darkness / compatibility mode,
 /// and print a test slip. Lists EVERY paired device (likely printers first) and always says
-/// the real reason when nothing can be listed (Bluetooth off, nothing paired).
+/// the real reason when nothing can be listed (permission, Bluetooth off, nothing paired).
 class PrinterSetupScreen extends StatefulWidget {
   const PrinterSetupScreen({super.key});
 
@@ -32,6 +32,7 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
   bool _fuzzy = true;
   bool _preferOffline = false;
   bool _supported = true;
+  BtPermission? _perm;
   bool? _btOn;
   List<PairedPrinter>? _devices;
   String? _listError;
@@ -65,7 +66,7 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _started && (_showList)) {
-      _refresh();
+      _refresh(ask: false);
     }
   }
 
@@ -101,7 +102,7 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
         await precacheImage(MemoryImage(bytes), context, onError: (_, _) {});
       }
     }
-    if (!saved.hasPrinter) await _refresh();
+    if (!saved.hasPrinter) await _refresh(ask: true);
   }
 
   Future<void> _save(PrinterSettings v) async {
@@ -109,9 +110,9 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
     await AppScope.of(context).printerSettings.save(v);
   }
 
-  /// Looks at Bluetooth and the paired devices, in that order, so the screen can always say
-  /// what is actually wrong. No permission is ever asked (legacy BLUETOOTH, granted at install).
-  Future<void> _refresh() async {
+  /// Looks at Bluetooth, the permission and the paired devices, in that order, so the screen
+  /// can always say what is actually wrong. With [ask] the permission dialog is shown.
+  Future<void> _refresh({required bool ask}) async {
     final printer = AppScope.of(context).printer;
     setState(() {
       _loading = true;
@@ -120,6 +121,15 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
     try {
       _supported = await printer.isSupported();
       if (!_supported) {
+        _devices = null;
+        return;
+      }
+      var perm = await printer.permissionState();
+      if (perm == BtPermission.denied && ask) {
+        perm = await printer.requestPermission();
+      }
+      _perm = perm;
+      if (perm != BtPermission.granted) {
         _devices = null;
         return;
       }
@@ -282,6 +292,39 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
         ),
       ];
     }
+    if (_perm == BtPermission.denied) {
+      return [
+        _card(
+          'status-permission',
+          'Bluetooth permission needed',
+          'To see your paired printers the app needs the "Nearby devices" permission.',
+          [
+            FilledButton(
+              key: const ValueKey('allow-permission'),
+              onPressed: () => _refresh(ask: true),
+              child: const Text('Allow'),
+            ),
+          ],
+        ),
+      ];
+    }
+    if (_perm == BtPermission.permanentlyDenied) {
+      return [
+        _card(
+          'status-permission-blocked',
+          'Bluetooth permission is blocked',
+          'The phone will not ask again. Open the app settings, then Permissions > '
+              'Nearby devices > Allow, and come back here.',
+          [
+            FilledButton(
+              key: const ValueKey('open-app-settings'),
+              onPressed: printer.openAppSettings,
+              child: const Text('Open app settings'),
+            ),
+          ],
+        ),
+      ];
+    }
     if (_btOn == false) {
       return [
         _card(
@@ -305,7 +348,7 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
           _listError!,
           [
             FilledButton(
-              onPressed: _refresh,
+              onPressed: () => _refresh(ask: false),
               child: const Text('Try again'),
             ),
           ],
@@ -317,7 +360,7 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
         _card(
           'status-none-paired',
           'Android reports 0 paired devices',
-          'Bluetooth is on, but the phone lists no paired device. '
+          'Permission is OK and Bluetooth is on, but the phone lists no paired device. '
               'Pair the printer in the phone Bluetooth settings (PIN 0000 or 1234), '
               'then tap Refresh. You can also type the printer address below.',
           [
@@ -410,7 +453,7 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
                       ? null
                       : () {
                           setState(() => _choosing = true);
-                          _refresh();
+                          _refresh(ask: true);
                         },
                   child: const Text('Change printer'),
                 ),
@@ -427,7 +470,7 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
                   IconButton(
                     key: const ValueKey('refresh'),
                     tooltip: 'Refresh',
-                    onPressed: _loading ? null : _refresh,
+                    onPressed: _loading ? null : () => _refresh(ask: true),
                     icon: const Icon(Icons.refresh),
                   ),
                   IconButton(
