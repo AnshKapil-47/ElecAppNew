@@ -49,24 +49,29 @@ class VoterIdBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final tint = Color.alphaBlend(scheme.primary.withValues(alpha: 0.14), Colors.white);
+    // Big, near-black text on a tinted, outlined chip: readable with every theme colour
+    // (a white / light theme used to give small grey text).
+    final edge = readableOn(scheme.primary, Colors.white);
+    final tint = Color.alphaBlend(edge.withValues(alpha: 0.12), Colors.white);
     return Container(
       key: const ValueKey('voter-id-badge'),
-      padding: EdgeInsets.symmetric(horizontal: large ? 14 : 8, vertical: large ? 6 : 3),
+      padding: EdgeInsets.symmetric(horizontal: large ? 14 : 10, vertical: large ? 7 : 5),
       decoration: BoxDecoration(
         color: tint,
+        border: Border.all(color: edge.withValues(alpha: 0.55), width: 1.2),
         borderRadius: BorderRadius.circular(large ? 14 : 10),
       ),
       child: Text(id,
           maxLines: 1,
           style: TextStyle(
-              fontSize: large ? 16 : 12,
+              fontSize: large ? 19 : 16,
               fontWeight: FontWeight.w800,
-              letterSpacing: 0.4,
-              color: readableOn(scheme.primary, tint))),
+              letterSpacing: 0.6,
+              color: const Color(0xFF111111))),
     );
   }
 }
+
 
 /// One voter card: name (Hindi bold, English under it) with the voter ID badge,
 /// relative and age/gender, house and part/serial, the booth in a tinted box,

@@ -81,3 +81,27 @@ __pycache__/
 .dart_tool/
 last_build.json
 .build_number
+
+
+# ---- extra safety ----
+# SQLite side files (can contain voter data)
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Other key/secret formats
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+*.env
+local.properties
+
+# Voter PDFs, backups, exports
+*.pdf
+*.zip
+*.7z
+*.rar
+logs/
