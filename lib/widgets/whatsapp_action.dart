@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../models/voter.dart';
@@ -195,7 +196,7 @@ Future<bool> sendWhatsAppSlip(
     return nowOpened || outcome == WhatsAppOutcome.chat;
   } catch (e) {
     // Error text only (never voter data).
-    debugPrint('WhatsApp slip failed: $e');
+    if (kDebugMode) debugPrint('WhatsApp slip failed: $e');
     say('Could not prepare the slip for WhatsApp.');
     return false;
   }
@@ -228,7 +229,7 @@ Future<void> sendWhatsAppSlipImage(
     final msg = whatsAppOutcomeMessage(outcome, mobile10);
     if (msg != null) say(msg);
   } catch (e) {
-    debugPrint('WhatsApp slip image failed: $e');
+    if (kDebugMode) debugPrint('WhatsApp slip image failed: $e');
     say('Could not prepare the slip for WhatsApp.');
   }
 }

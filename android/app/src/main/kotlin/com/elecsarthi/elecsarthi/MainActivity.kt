@@ -2,6 +2,7 @@ package com.elecsarthi.elecsarthi
 
 import android.os.Build
 import android.os.Bundle
+import android.os.StatFs
 import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
@@ -14,6 +15,8 @@ import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.Executors
+
+private class NoSpaceException(message: String) : IOException(message)
 
 class MainActivity : FlutterActivity() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -102,6 +105,18 @@ class MainActivity : FlutterActivity() {
                 }
                 part.parentFile?.mkdirs()
                 part.delete()
+                if (total > 0) {
+                    // Not enough room: say so plainly instead of failing half-way.
+                    val needed = total + 8L * 1024 * 1024
+                    val free = StatFs((part.parentFile ?: filesDir).path).availableBytes
+                    if (free < needed) {
+                        val mb = (needed + 1024 * 1024 - 1) / (1024 * 1024)
+                        throw NoSpaceException(
+                            "Need about $mb MB free space. " +
+                                "Please free some space and reopen the app."
+                        )
+                    }
+                }
                 var copied = 0L
                 var lastReported = 0L
                 assets.open(lookup).use { input ->
@@ -135,7 +150,11 @@ class MainActivity : FlutterActivity() {
                 mainHandler.post { result.success(copied) }
             } catch (e: Throwable) {
                 part.delete()
-                val code = if (e is FileNotFoundException) "NO_ASSET" else "COPY_FAILED"
+                val code = when (e) {
+                    is FileNotFoundException -> "NO_ASSET"
+                    is NoSpaceException -> "NO_SPACE"
+                    else -> "COPY_FAILED"
+                }
                 mainHandler.post { result.error(code, e.message ?: e.toString(), null) }
             }
         }

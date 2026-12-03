@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../models/slip_design.dart';
@@ -127,7 +128,7 @@ class _SlipScreenState extends State<SlipScreen> {
       if (mounted) _snack(e.fullMessage, help: true);
     } catch (e, st) {
       // Error text and stack only (never voter data) so a failure can be found in logcat.
-      debugPrint('Slip $what failed: $e\n$st');
+      if (kDebugMode) debugPrint('Slip $what failed: $e\n$st');
       if (mounted) _snack('Could not $what: $e');
     } finally {
       if (mounted) setState(() => _busy = null);

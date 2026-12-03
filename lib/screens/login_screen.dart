@@ -168,6 +168,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               keyboardType: TextInputType.number,
                               inputFormatters: const [MobileInputFormatter()],
                               textInputAction: TextInputAction.next,
+                              enableIMEPersonalizedLearning: false,
                               autocorrect: false,
                               enableSuggestions: false,
                               decoration: const InputDecoration(

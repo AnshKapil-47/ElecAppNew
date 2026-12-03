@@ -82,6 +82,9 @@ class _MobileDialogState extends State<_MobileDialog> {
             autofocus: true,
             keyboardType: TextInputType.phone,
             textInputAction: TextInputAction.done,
+            enableIMEPersonalizedLearning: false,
+            enableSuggestions: false,
+            autocorrect: false,
             inputFormatters: [
               FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-. ()]')),
               LengthLimitingTextInputFormatter(20),

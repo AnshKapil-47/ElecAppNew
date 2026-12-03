@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
 import '../models/voter.dart';
@@ -75,7 +76,7 @@ class _VoterDetailScreenState extends State<VoterDetailScreen> {
         });
       }
     } catch (e) {
-      debugPrint('Saving the mobile number failed: $e');
+      if (kDebugMode) debugPrint('Saving the mobile number failed: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Could not save the mobile number.')));

@@ -49,7 +49,7 @@ class PlatformTime implements TimePlatform {
       return (await _channel.invokeMethod<bool>('autoTime')) ?? true;
     } catch (e) {
       // The switch cannot be read (should not happen): do not lock people out.
-      debugPrint('AUTO_TIME could not be read: $e');
+      if (kDebugMode) debugPrint('AUTO_TIME could not be read: $e');
       return true;
     }
   }
@@ -184,7 +184,7 @@ class ValidityGuard extends ChangeNotifier {
     try {
       await onExpire?.call();
     } catch (e) {
-      debugPrint('Expiry clean-up problem: $e');
+      if (kDebugMode) debugPrint('Expiry clean-up problem: $e');
     }
     await store.write(expiredKey, customer.expiresAtText);
   }

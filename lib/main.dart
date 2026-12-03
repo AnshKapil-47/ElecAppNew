@@ -15,10 +15,10 @@ Future<void> main() async {
   // expected errors (bad file, missing columns...) with messages.
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
-    debugPrint('Flutter error: ${details.exceptionAsString()}');
+    if (kDebugMode) debugPrint('Flutter error: ${details.exceptionAsString()}');
   };
   PlatformDispatcher.instance.onError = (error, stack) {
-    debugPrint('Unhandled error: $error\n$stack');
+    if (kDebugMode) debugPrint('Unhandled error: $error\n$stack');
     return true;
   };
   // Show a calm message instead of the red error screen in release builds.

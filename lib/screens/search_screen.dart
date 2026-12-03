@@ -934,6 +934,9 @@ class _SearchBox extends StatelessWidget {
     controller: controller,
     focusNode: focusNode,
     textInputAction: TextInputAction.search,
+    enableIMEPersonalizedLearning: false,
+    enableSuggestions: false,
+    autocorrect: false,
     onChanged: onChanged,
     onSubmitted: onSubmitted,
     decoration: InputDecoration(
