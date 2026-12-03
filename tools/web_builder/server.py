@@ -312,7 +312,10 @@ def create_app(dirs: core.Dirs | None = None, runner=core.run_powershell,
     def download():
         if state.state != "done" or not state.result:
             return err("No finished build.", 404)
-        apk = Path(state.result["apk_path"]).resolve()
+        key = "apk32_path" if request.args.get("abi") == "32" else "apk_path"
+        if not state.result.get(key):
+            abort(404)
+        apk = Path(state.result[key]).resolve()
         releases = dirs.paths.releases.resolve()
         if releases not in apk.parents or not apk.is_file():
             abort(404)

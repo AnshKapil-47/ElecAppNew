@@ -14,7 +14,7 @@
    6  raise the build number and build: flutter build apk --release --split-per-abi
         --obfuscate --split-debug-info=build\symbols\<CODE>   (existing release keystore)
    7  open every APK as a zip: the data is encrypted, no password / key / plain database anywhere
-   8  copy the arm64-v8a APK to releases\<CODE>\
+   8  copy the arm64-v8a APK and the 32-bit APK (_32bit.apk, old phones) to releases\<CODE>\
    9  clear assets\bundled\, android\customer.properties and the customer launcher icons again
   10  print a summary
 
@@ -157,13 +157,30 @@ try {
     }
 
     # ---- 8: copy the arm64 APK ------------------------------------------------
-    Write-Step 8 'Copying the arm64-v8a APK to releases\ ...'
+    Write-Step 8 'Copying the 64-bit and 32-bit APKs to releases\ ...'
     $arm = Join-Path $outDir 'app-arm64-v8a-release.apk'
     if (-not (Test-Path $arm)) { throw 'app-arm64-v8a-release.apk was not produced' }
     $relDir = Join-Path $Root "releases\$Customer"
     New-Item -ItemType Directory -Force $relDir | Out-Null
     $final = Join-Path $relDir ("ElecSarthi_{0}_v{1}.apk" -f $Customer, $build)
     Copy-Item $arm $final -Force
+
+    # the 32-bit build for old phones: same app, same data, same login
+    $arm32 = Join-Path $outDir 'app-armeabi-v7a-release.apk'
+    if (-not (Test-Path $arm32)) { throw 'app-armeabi-v7a-release.apk was not produced' }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    function Get-NativeLibs([string]$apkPath, [string]$abi) {
+        $z = [IO.Compression.ZipFile]::OpenRead($apkPath)
+        try { return @($z.Entries | Where-Object { $_.FullName -like "lib/$abi/*" } | ForEach-Object { $_.Name } | Sort-Object) }
+        finally { $z.Dispose() }
+    }
+    $libs64 = Get-NativeLibs $arm 'arm64-v8a'
+    $libs32 = Get-NativeLibs $arm32 'armeabi-v7a'
+    $missing = @($libs64 | Where-Object { $libs32 -notcontains $_ })
+    if ($missing.Count -gt 0) { throw ("the 32-bit APK is missing native libraries: " + ($missing -join ', ')) }
+    Write-Host ("    32-bit APK has all {0} native libraries of the 64-bit one ({1})" -f $libs32.Count, ($libs32 -join ', ')) -ForegroundColor DarkGreen
+    $final32 = Join-Path $relDir ("ElecSarthi_{0}_v{1}_32bit.apk" -f $Customer, $build)
+    Copy-Item $arm32 $final32 -Force
     $ok = $true
 }
 finally {
@@ -191,6 +208,8 @@ if ($ok) {
         slip_leader_photo = [bool]$prepared.slip_leader; slip_symbol = [bool]$prepared.slip_symbol
         apk_path = $final; apk_name = (Split-Path $final -Leaf)
         apk_bytes = (Get-Item $final).Length
+        apk32_path = $final32; apk32_name = (Split-Path $final32 -Leaf)
+        apk32_bytes = (Get-Item $final32).Length
     }
     [IO.File]::WriteAllText((Join-Path $relDir 'last_build.json'),
         ($result | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding $false))
@@ -232,6 +251,8 @@ if ($ok) {
     Write-Host ("Version       : v{0}  (app version 1.0.{0}, Android code {1})" -f $prepared.build_number, $prepared.version_code)
     Write-Host ("APK           : {0}" -f $final)
     Write-Host ("APK size      : {0}" -f $size)
+    Write-Host ("APK 32-bit    : {0}" -f $final32)
+    Write-Host ("APK 32 size   : {0:N1} MB  (only for old phones that say 'App not installed')" -f ((Get-Item $final32).Length / 1MB))
     # The login is read from credentials.txt (written by the build) and shown here, once.
     $pw = ''
     foreach ($line in Get-Content (Join-Path $CustomerDir 'credentials.txt') -Encoding UTF8) {

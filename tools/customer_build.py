@@ -609,6 +609,17 @@ def prepare(paths: Paths, code: str, generate: bool = False) -> dict:
 # ---------------------------------------------------------------------------
 # verify-apk
 # ---------------------------------------------------------------------------
+def find_apksigner() -> Path | None:
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    if not sdk:
+        return None
+    for name in ("apksigner.bat", "apksigner"):
+        hits = sorted(Path(sdk, "build-tools").glob(f"*/{name}"))
+        if hits:
+            return hits[-1]
+    return None
+
+
 def find_aapt() -> Path | None:
     sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
     if not sdk:
@@ -741,6 +752,15 @@ def verify_apk(apk: Path, password: str, mobile: str, salt_hex: str, expires_at:
                 raise E.BuildError(f"APK CHECK FAILED: database file in the APK: {n}")
         passed.append(f"scanned all {scanned} files in the APK: no password, no derived key, "
                       "no plain SQLite database")
+        # 4b. every native library the app needs is there for the APK's ABI(s)
+        abis = sorted({n.split("/")[1] for n in names if n.startswith("lib/") and n.count("/") >= 2})
+        if not abis:
+            raise E.BuildError("APK CHECK FAILED: the APK has no native libraries (lib/<abi>/)")
+        for abi in abis:
+            for lib in ("libflutter.so", "libapp.so", "libsqlcipher.so"):
+                if f"lib/{abi}/{lib}" not in names:
+                    raise E.BuildError(f"APK CHECK FAILED: {lib} is missing for {abi}")
+        passed.append(f"native libraries present for {', '.join(abis)} (flutter, app, sqlcipher)")
     # 5. permissions
     aapt = find_aapt()
     if aapt:
@@ -754,6 +774,19 @@ def verify_apk(apk: Path, password: str, mobile: str, salt_hex: str, expires_at:
         passed.append("APK does not request the INTERNET or RECORD_AUDIO permission")
     else:
         passed.append("WARNING: aapt not found, INTERNET permission not checked")
+    # 6. signed with the release key (not the debug key)
+    signer = find_apksigner()
+    if signer:
+        out = subprocess.run([str(signer), "verify", "-v", "--print-certs", str(apk)],
+                             capture_output=True, text=True)
+        text = out.stdout + out.stderr
+        if out.returncode != 0 or "Verifies" not in text:
+            raise E.BuildError("APK CHECK FAILED: the APK signature does not verify")
+        if "android debug" in text.lower():
+            raise E.BuildError("APK CHECK FAILED: the APK is signed with the DEBUG key")
+        passed.append("APK signature verifies and is not the debug key")
+    else:
+        passed.append("WARNING: apksigner not found, signature not checked")
     return passed
 
 

@@ -231,7 +231,8 @@ It takes a few minutes. What it does, and stops on the first failure:
    encrypted copy, that plain `sqlite3` cannot open it, that the customer's login does,
    that the password and the derived key appear in no file at all, that no plain database
    is anywhere in the APK, and that the APK does not ask for the INTERNET permission.
-8. Copies the arm64-v8a APK to `releases\<CODE>\ElecSarthi_<CODE>_v<n>.apk`.
+8. Copies the arm64-v8a APK to `releases\<CODE>\ElecSarthi_<CODE>_v<n>.apk` and the 32-bit APK
+   next to it as `ElecSarthi_<CODE>_v<n>_32bit.apk` (see "Old phones (32-bit)").
 9. Empties `assets\bundled\`, removes the per-customer settings and restores the default
    launcher icons, **even if the build failed**.
 10. Prints a summary (customer, mobile, dataset, voters, logo, colour, APK path and size)
@@ -327,6 +328,14 @@ the old one:
   phone (A's login no longer works there: that is intended).
 - Screenshots and screen recording are blocked in the app, and the recent-apps preview is
   blank. Backups are off. There is no export.
+
+## Old phones (32-bit)
+
+Every build makes two APKs: `ElecSarthi_<CODE>_v<n>.apk` (64-bit, send this one) and
+`ElecSarthi_<CODE>_v<n>_32bit.apk`. Send the 32-bit file **only** to a phone that shows
+"App not installed" with the normal one (some old or cheap phones are 32-bit). Both are the same
+app: same login, same data, same expiry date. A worker's phone should get only one of them; to
+switch, uninstall first (different builds of the same version can refuse to install over each other).
 
 ## 6. What protects the data, and what does not
 

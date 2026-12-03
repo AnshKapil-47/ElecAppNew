@@ -586,6 +586,12 @@ def read_result(dirs: Dirs, code: str) -> dict | None:
     if not apk.is_file():
         return None
     data["apk_size_mb"] = round(apk.stat().st_size / (1024 * 1024), 1)
+    apk32 = Path(data["apk32_path"]) if data.get("apk32_path") else None
+    if apk32 and apk32.is_file():
+        data["apk32_size_mb"] = round(apk32.stat().st_size / (1024 * 1024), 1)
+    else:
+        data.pop("apk32_path", None)
+        data.pop("apk32_name", None)
     data["password"] = read_credentials_password(dirs.customer(code)) or ""
     return data
 

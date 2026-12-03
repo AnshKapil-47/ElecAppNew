@@ -520,6 +520,7 @@
       ['Dataset', (d.dataset_name || d.dataset_id) + '  [' + d.dataset_id + ', v' + d.dataset_version + ']'],
       ['Voters', Number(d.voters).toLocaleString('en-IN')],
       ['Valid till', (d.valid_till || '?') + '  (23:59:59 IST)'], ['APK', d.apk_name + '  (' + d.apk_size_mb + ' MB)'],
+      ...(d.apk32_name ? [['APK (32-bit, old phones)', d.apk32_name + '  (' + d.apk32_size_mb + ' MB)']] : []),
       ['Version', 'v' + d.build_number + '  (app 1.0.' + d.build_number + ', Android code ' + (d.version_code || '?') + ')']].forEach(([k, v]) => { info.append(el('dt', k), el('dd', v)); });
     $('r_mobile').textContent = d.mobile;
     $('r_password').textContent = d.password;
@@ -537,15 +538,17 @@
     $('done').classList.remove('hidden');
     $('done').scrollIntoView({ behavior: 'smooth' });
     $('download').dataset.name = d.apk_name;
+    $('download32').dataset.name = d.apk32_name || '';
+    $('download32_box').classList.toggle('hidden', !d.apk32_name);
   }
 
-  async function download() {
-    const resp = await fetch('/api/download', { headers: { 'X-Builder-Token': TOKEN } });
+  async function download(abi) {
+    const resp = await fetch('/api/download' + (abi === '32' ? '?abi=32' : ''), { headers: { 'X-Builder-Token': TOKEN } });
     if (!resp.ok) { showFailure('The APK could not be downloaded.', []); return; }
     const blob = await resp.blob();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = $('download').dataset.name || 'ElecSarthi.apk';
+    a.download = $(abi === '32' ? 'download32' : 'download').dataset.name || 'ElecSarthi.apk';
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
@@ -610,7 +613,8 @@
     document.querySelectorAll('input[name="slip_zoom"]').forEach((r) => r.addEventListener('change', updateZoom));
     $('confirm').addEventListener('change', refreshButtons);
     $('form').addEventListener('submit', (e) => { e.preventDefault(); if (!$('go').disabled) startBuild(false); });
-    $('download').addEventListener('click', download);
+    $('download').addEventListener('click', () => download('64'));
+    $('download32').addEventListener('click', () => download('32'));
     document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
       const text = $(b.dataset.copy).textContent;
       try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
