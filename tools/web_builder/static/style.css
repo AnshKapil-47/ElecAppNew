@@ -138,3 +138,14 @@ textarea { resize: vertical; }
 .syscheck.allgood { padding-top: 10px; padding-bottom: 10px; }
 .syscheck .opt .name { font-weight: 600; color: #5a6372; }
 .fixline { font-weight: 700; color: #8f1d1d; }
+
+/* required / optional marking */
+.star { color: var(--bad); font-weight: 800; }
+.opt { color: #7a8394; font-weight: 400; font-size: 13px; }
+.reqnote { margin: 0 0 12px; color: var(--bad); font-weight: 600; font-size: 14px; }
+label.req, .photo.req > h3 { color: var(--bad); }
+label.req .hint, label.req input, label.req select, label.req .msg.ok { color: #1b1f27; }
+label.req .hint { color: #5a6372; }
+label.req .msg.bad { color: var(--bad); }
+input.invalid, select.invalid { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+.invalid-box { outline: 2px solid var(--bad); outline-offset: 3px; border-radius: 10px; }

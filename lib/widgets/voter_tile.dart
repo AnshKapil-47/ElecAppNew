@@ -316,7 +316,9 @@ class _ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null && !busy;
-    final c = enabled ? color : Colors.black38;
+    // white button, black text, grey border (same for every customer); only the icon keeps its colour
+    final c = enabled ? color : const Color(0xFFBDBDBD);
+    final text = enabled ? Colors.black : const Color(0xFFBDBDBD);
     return Expanded(
       child: Semantics(
         button: true,
@@ -328,7 +330,9 @@ class _ActionButton extends StatelessWidget {
           child: Container(
             height: 46,
             decoration: BoxDecoration(
-              border: Border.all(color: c.withValues(alpha: enabled ? 0.9 : 0.4), width: 1.4),
+              color: Colors.white,
+              border: Border.all(
+                  color: enabled ? const Color(0xFFBDBDBD) : const Color(0xFFE0E0E0)),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Column(
@@ -343,7 +347,7 @@ class _ActionButton extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(label,
                     maxLines: 1,
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c)),
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: text)),
               ],
             ),
           ),

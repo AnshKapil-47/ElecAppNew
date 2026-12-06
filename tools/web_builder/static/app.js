@@ -100,6 +100,51 @@
     return r ? r.value : 'photo';
   }
 
+  // ------------------------------------------------------------------ required fields
+  const REQUIRED_MSG = 'This field is required';
+  // text inputs the builder's validation really requires (code, name, mobile, password unless kept)
+  const REQUIRED_INPUTS = ['display_name', 'code', 'mobile', 'password'];
+  function isEmptyRequired(id) {
+    if (!REQUIRED_INPUTS.includes(id)) return false;
+    if (id === 'password' && currentFields().keep_password) return false;
+    return !$(id).value.trim();
+  }
+
+  // Called by Generate: marks every missing required field, scrolls to the first one.
+  // Returns true when nothing is missing and the form passed the server checks.
+  function checkRequiredBeforeBuild() {
+    const missing = [];   // [element to scroll to, message setter]
+    REQUIRED_INPUTS.forEach((id) => { $(id).dataset.touched = '1'; });
+    $('validity').dataset.touched = '1';
+    REQUIRED_INPUTS.forEach((id) => {
+      if (isEmptyRequired(id)) {
+        setMsg('m_' + id, REQUIRED_MSG, 'bad');
+        $(id).classList.add('invalid');
+        missing.push($(id));
+      }
+    });
+    if (!$('validity').value || ($('validity').value === 'custom' && !$('valid_until').value)) {
+      setMsg('m_validity', REQUIRED_MSG, 'bad');
+      $('validity').classList.add('invalid');
+      missing.push($('validity'));
+    }
+    if (!st.dbOk) { setMsg('m_db', REQUIRED_MSG, 'bad'); $('db').classList.add('invalid'); missing.push($('db')); }
+    if (!st.photo2Ok) { setMsg('m_photo2', REQUIRED_MSG, 'bad'); $('photo2').classList.add('invalid'); missing.push($('photo2')); }
+    if (st.dbOk && !$('confirm').checked) { setMsg('m_confirm', REQUIRED_MSG, 'bad'); missing.push($('confirm')); }
+    if (!missing.length && !st.formOk) {
+      const bad = document.querySelector('#form input.invalid, #form select.invalid, #form .msg.bad:not(:empty)');
+      if (bad) missing.push(bad);
+    }
+    if (!missing.length) return true;
+    missing.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    const first = missing[0];
+    const target = first.closest('label, .photo') || first;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (first.focus && first.type !== 'file') first.focus({ preventScroll: true });
+    scheduleValidate();
+    return false;
+  }
+
   // ------------------------------------------------------------------ validation
   function scheduleValidate() {
     clearTimeout(st.validateTimer);
@@ -123,11 +168,13 @@
       // validity: the end date the server worked out is shown at once; an error only after the choice
       const vErr = e.validity;
       if (r.data.valid_till) setMsg('m_validity', 'Valid till ' + r.data.valid_till + ' (23:59:59 IST)', 'ok');
-      else setMsg('m_validity', $('validity').dataset.touched === '1' ? (vErr || '') : '', 'bad');
+      else setMsg('m_validity', $('validity').dataset.touched === '1' ? (!$('validity').value ? REQUIRED_MSG : (vErr || '')) : '', 'bad');
+      $('validity').classList.toggle('invalid', $('validity').dataset.touched === '1' && !r.data.valid_till);
     }
     ['code', 'display_name', 'app_label', 'mobile', 'password', 'theme_color'].forEach((k) => {
       const inputId = k === 'theme_color' ? 'theme_hex' : k;
-      const msg = e[k];
+      let msg = e[k];
+      if (isEmptyRequired(inputId)) msg = REQUIRED_MSG;
       setMsg('m_' + k, touched(inputId) ? (msg || w[k] || '') : '', msg ? 'bad' : 'warn');
       $(inputId).classList.toggle('invalid', !!msg && touched(inputId));
     });
@@ -147,21 +194,25 @@
     if (!(st.exists && st.canKeep)) $('keep_password').checked = false;
   }
 
+  function clearReq(id) { if ($(id).textContent === REQUIRED_MSG) setMsg(id, ''); }
+
   function refreshButtons() {
     const f = currentFields();
     const haveLogin = f.keep_password || f.password.length > 0;
     $('confirm').disabled = !st.dbOk || st.building;
     if (!st.dbOk) $('confirm').checked = false;
     const ready = st.systemOk && st.dbOk && st.photo2Ok && $('confirm').checked && st.formOk && haveLogin && !st.building;
-    $('go').disabled = !ready;
+    // Generate stays clickable so it can point at what is missing; only a running build
+    // or a failed system check switch it off.
+    $('go').disabled = st.building || !st.systemOk;
     $('go_hint').textContent = st.building ? 'A build is running…'
       : !st.systemOk ? 'This PC is not ready: see the System check at the top.'
-      : !st.dbOk ? 'Upload a valid .db file to continue.'
-      : !st.photo2Ok ? 'Choose Photo 2 (the login photo): it is required.'
-      : !$('confirm').checked ? 'Tick the box above to enable the button.'
-      : !st.formOk ? 'Fix the highlighted fields above.'
-      : !haveLogin ? 'Enter or generate a password.'
-      : 'Ready.';
+      : ready ? 'Ready.'
+      : 'Fill in the red fields (*), then press Generate.';
+    // required-field messages go away once the field is fine
+    if (st.dbOk) { clearReq('m_db'); $('db').classList.remove('invalid'); }
+    if (st.photo2Ok) { clearReq('m_photo2'); $('photo2').classList.remove('invalid'); }
+    if ($('confirm').checked) clearReq('m_confirm');
     document.querySelectorAll('#form input, #form button').forEach((el) => {
       if (el.id === 'go' || el.id === 'confirm') return;
       el.disabled = st.building;
@@ -612,7 +663,7 @@
     document.querySelectorAll('input[name="slip_style"]').forEach((r) => r.addEventListener('change', () => { scheduleSlip(); scheduleValidate(); }));
     document.querySelectorAll('input[name="slip_zoom"]').forEach((r) => r.addEventListener('change', updateZoom));
     $('confirm').addEventListener('change', refreshButtons);
-    $('form').addEventListener('submit', (e) => { e.preventDefault(); if (!$('go').disabled) startBuild(false); });
+    $('form').addEventListener('submit', (e) => { e.preventDefault(); if (!$('go').disabled && checkRequiredBeforeBuild()) startBuild(false); });
     $('download').addEventListener('click', () => download('64'));
     $('download32').addEventListener('click', () => download('32'));
     document.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {

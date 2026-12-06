@@ -20,12 +20,6 @@ ThemeData buildTheme(int seedColor) {
   // buttons, dialog actions, sheet buttons) uses this darkened version (contrast >= 4.5).
   final onWhite = readableOn(primary, Colors.white);
   const dialogText = Color(0xFF1B1B1F);
-  // A filled button in a very light colour (white, pale yellow) would vanish on a white
-  // surface: then it becomes a dark shade of the same hue with white text.
-  final lightBrand = _contrast(primary, Colors.white) < 3;
-  final filledBg =
-      lightBrand ? Color.lerp(onWhite, Colors.black, 0.45)! : primary;
-  final filledFg = lightBrand ? Colors.white : onPrimary;
   return ThemeData(
     colorScheme: scheme,
     useMaterial3: true,
@@ -77,24 +71,29 @@ ThemeData buildTheme(int seedColor) {
       trackColor: WidgetStateProperty.resolveWith((states) =>
           states.contains(WidgetState.selected) ? onWhite : const Color(0xFFE6E0E9)),
     ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        backgroundColor: filledBg,
-        foregroundColor: filledFg,
-        shape: const RoundedRectangleBorder(borderRadius: radius),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+    // Every button is the same for every customer: white, black text, thin grey border
+    // (see _buttonStyle). The theme colour is only for the header, app bar, badges, accents.
+    filledButtonTheme: FilledButtonThemeData(style: _buttonStyle(radius)),
+    elevatedButtonTheme: ElevatedButtonThemeData(style: _buttonStyle(radius)),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: _buttonStyle(radius)),
+    textButtonTheme: TextButtonThemeData(style: _buttonStyle(radius)),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: _buttonStyle(radius).copyWith(
+        // the chosen segment is a light grey, so it still reads as "selected"
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected) ? _btnSelected : _btnWhite),
       ),
     ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: onWhite,
-        iconColor: onWhite,
-        side: BorderSide(color: onWhite.withValues(alpha: 0.6)),
-        shape: const RoundedRectangleBorder(borderRadius: radius),
-      ),
-    ),
-    textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(foregroundColor: onWhite, iconColor: onWhite),
+    toggleButtonsTheme: const ToggleButtonsThemeData(
+      color: _btnText,
+      selectedColor: _btnText,
+      fillColor: _btnSelected,
+      hoverColor: _btnPressed,
+      splashColor: _btnPressed,
+      disabledColor: _btnDisabledText,
+      borderColor: _btnBorder,
+      selectedBorderColor: _btnBorder,
+      disabledBorderColor: _btnDisabledBorder,
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: Colors.white,
@@ -109,13 +108,17 @@ ThemeData buildTheme(int seedColor) {
       modalBackgroundColor: Colors.white,
     ),
     listTileTheme: const ListTileThemeData(textColor: dialogText),
-    chipTheme: ChipThemeData(
-      shape: const StadiumBorder(),
-      side: BorderSide.none,
-      backgroundColor: scheme.primaryContainer,
-      selectedColor: scheme.secondaryContainer,
-      labelStyle: TextStyle(color: scheme.onPrimaryContainer),
-      iconTheme: IconThemeData(color: scheme.onPrimaryContainer),
+    chipTheme: const ChipThemeData(
+      shape: StadiumBorder(side: BorderSide(color: _btnBorder)),
+      side: BorderSide(color: _btnBorder),
+      backgroundColor: _btnWhite,
+      selectedColor: _btnSelected,
+      disabledColor: _btnWhite,
+      surfaceTintColor: Colors.transparent,
+      labelStyle: TextStyle(color: _btnText),
+      secondaryLabelStyle: TextStyle(color: _btnText),
+      iconTheme: IconThemeData(color: _btnText),
+      checkmarkColor: _btnText,
     ),
     // dark bar, white text, light action: readable whatever the theme colour is
     snackBarTheme: const SnackBarThemeData(
@@ -127,6 +130,36 @@ ThemeData buildTheme(int seedColor) {
     ),
   );
 }
+
+const Color _btnWhite = Colors.white;
+const Color _btnText = Colors.black;
+const Color _btnBorder = Color(0xFFBDBDBD);
+const Color _btnPressed = Color(0xFFE0E0E0);
+const Color _btnSelected = Color(0xFFEEEEEE);
+const Color _btnDisabledText = Color(0xFFBDBDBD);
+const Color _btnDisabledBorder = Color(0xFFE0E0E0);
+
+/// The one look of every button: white, black text, thin grey border, light grey when
+/// pressed, light grey text and border when disabled. Independent of the theme colour.
+ButtonStyle _buttonStyle(BorderRadius radius) => ButtonStyle(
+      backgroundColor: const WidgetStatePropertyAll(_btnWhite),
+      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+      elevation: const WidgetStatePropertyAll(0),
+      foregroundColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.disabled) ? _btnDisabledText : _btnText),
+      iconColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.disabled) ? _btnDisabledText : _btnText),
+      overlayColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.pressed) ? _btnPressed : null),
+      side: WidgetStateProperty.resolveWith((states) => BorderSide(
+          color: states.contains(WidgetState.disabled)
+              ? _btnDisabledBorder
+              : _btnBorder)),
+      shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: radius)),
+      textStyle: const WidgetStatePropertyAll(
+          TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+    );
 
 double _contrast(Color a, Color b) {
   final l1 = a.computeLuminance(), l2 = b.computeLuminance();

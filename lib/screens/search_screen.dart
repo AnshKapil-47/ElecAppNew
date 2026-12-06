@@ -669,23 +669,19 @@ class _SearchScreenState extends State<SearchScreen> {
                             padding: const EdgeInsets.only(right: 12),
                             child: ActionChip(
                               key: const ValueKey('open-filters'),
-                              avatar: Icon(
+                              avatar: const Icon(
                                 Icons.tune,
                                 size: 18,
-                                color: onPrimary,
+                                color: Colors.black,
                               ),
                               label: Text(
                                 _otherFilterCount == 0
                                     ? 'Filters'
                                     : 'Filters ($_otherFilterCount)',
-                                style: TextStyle(
-                                  color: onPrimary,
+                                style: const TextStyle(
+                                  color: Colors.black,
                                   fontWeight: FontWeight.w700,
                                 ),
-                              ),
-                              backgroundColor: Colors.transparent,
-                              side: BorderSide(
-                                color: onPrimary.withValues(alpha: 0.8),
                               ),
                               onPressed: _openFilters,
                             ),
@@ -741,23 +737,16 @@ class _SearchScreenState extends State<SearchScreen> {
 
   /// ONE button that cycles All -> Male -> Female -> All on every tap (the `gender` filter).
   Widget _genderButton(Object? gender) {
-    final scheme = Theme.of(context).colorScheme;
     final (icon, label) = switch (gender) {
       _male => (Icons.male, 'पुरुष / Male'),
       _female => (Icons.female, 'महिला / Female'),
       _ => (Icons.people_alt_outlined, 'सभी / All'),
     };
-    final active = gender != null;
-    final fg = active
-        ? Color.lerp(readableOn(scheme.primary, Colors.white), Colors.black, 0.4)!
-        : scheme.onPrimary;
     return ActionChip(
       key: const ValueKey('gender-button'),
-      avatar: Icon(icon, size: 20, color: fg),
+      avatar: Icon(icon, size: 20, color: Colors.black),
       label: Text(label,
-          style: TextStyle(color: fg, fontWeight: FontWeight.w700)),
-      backgroundColor: active ? Colors.white : Colors.transparent,
-      side: BorderSide(color: scheme.onPrimary.withValues(alpha: 0.8)),
+          style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w700)),
       onPressed: () => _search.setFilter(
         _genderColumn,
         switch (gender) {

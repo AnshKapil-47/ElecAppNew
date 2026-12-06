@@ -232,9 +232,7 @@ class _VoterDetailScreenState extends State<VoterDetailScreen> {
                             icon: const Icon(Icons.family_restroom),
                             label: const Text('Family'),
                             style: FilledButton.styleFrom(
-                                foregroundColor: actionFamilyColor,
-                                backgroundColor:
-                                    actionFamilyColor.withValues(alpha: 0.12),
+                                iconColor: actionFamilyColor,
                                 minimumSize: const Size.fromHeight(52)),
                           ),
                         ),
@@ -248,8 +246,7 @@ class _VoterDetailScreenState extends State<VoterDetailScreen> {
                           icon: const Icon(Icons.print),
                           label: const Text('Print Slip'),
                           style: FilledButton.styleFrom(
-                              backgroundColor: actionPrintColor,
-                              foregroundColor: Colors.white,
+                              iconColor: actionPrintColor,
                               minimumSize: const Size.fromHeight(52)),
                         ),
                       ),
@@ -267,14 +264,10 @@ class _VoterDetailScreenState extends State<VoterDetailScreen> {
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
-                          : const Icon(Icons.chat),
+                                  strokeWidth: 2, color: whatsAppGreen))
+                          : const Icon(Icons.chat, color: whatsAppGreen),
                       label: const Text('WhatsApp Slip'),
                       style: FilledButton.styleFrom(
-                          backgroundColor: whatsAppGreen,
-                          foregroundColor: Colors.white,
-                          disabledBackgroundColor:
-                              whatsAppGreen.withValues(alpha: 0.25),
                           minimumSize: const Size.fromHeight(52)),
                     ),
                   ),
