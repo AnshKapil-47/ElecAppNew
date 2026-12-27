@@ -21,6 +21,7 @@ The reader is lib/services/compact_queries.dart: KEEP THE TWO IN STEP
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import sys
@@ -31,6 +32,8 @@ import search_keys as SK  # noqa: E402
 import ward_schema as W  # noqa: E402
 
 COMPACT_FORMAT = "compact-1"
+# The same file as it is put into the APK: without its indexes (see strip_indexes).
+SHIPPED_FORMAT = "compact-2"
 # A ward file with more voters than this is converted at build time.
 COMPACT_ABOVE = 60_000
 # The same text must be in lib/services/compact_queries.dart (partial index).
@@ -208,6 +211,41 @@ def compact(src, dst, log=lambda text: None) -> dict:
     finally:
         out.close()
         inp.close()
+
+
+def strip_indexes(path) -> int:
+    """Take the indexes out of `path` (a TEMPORARY copy, ward or compact format) before it is
+    encrypted: they are about half of an AC file and the phone makes them again in seconds.
+
+    app_meta `build_indexes` = JSON list of the CREATE INDEX statements; the app
+    (VoterRepository) runs them once, inside the encrypted file, at the first login.
+    Returns the number of indexes taken out.
+    """
+    con = sqlite3.connect(path, isolation_level=None)
+    try:
+        indexes = con.execute("SELECT name, sql FROM sqlite_master WHERE type = 'index' "
+                              "AND sql IS NOT NULL ORDER BY rowid").fetchall()
+        if not indexes:
+            return 0
+        has_stats = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE name = 'sqlite_stat1'").fetchone()
+        stats = con.execute("SELECT tbl, idx, stat FROM sqlite_stat1").fetchall() if has_stats else []
+        con.execute("BEGIN")
+        for name, _ in indexes:
+            con.execute(f'DROP INDEX "{name}"')
+        if has_stats:                        # DROP INDEX forgets them; the query planner needs them
+            con.execute("DELETE FROM sqlite_stat1")
+            con.executemany("INSERT INTO sqlite_stat1 VALUES (?,?,?)", stats)
+        con.execute("DELETE FROM app_meta WHERE key = 'build_indexes'")
+        con.execute("INSERT INTO app_meta (key, value) VALUES ('build_indexes', ?)",
+                    (json.dumps([sql for _, sql in indexes]),))
+        if is_compact(con):
+            con.execute("UPDATE app_meta SET value = ? WHERE key = 'format'", (SHIPPED_FORMAT,))
+        con.execute("COMMIT")
+        con.execute("VACUUM")
+        return len(indexes)
+    finally:
+        con.close()
 
 
 def _check_same(inp, out, total: int) -> None:

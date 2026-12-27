@@ -17,7 +17,7 @@ Original plan: `ElecSarthi Offline App — Build Plan.md` (v1.0 import-based mod
 - One customer = one dataset = one APK, built by `tools/build_customer.ps1` (Phase E). The customer and all booth workers use the same mobile number + password.
 - No import, no dataset list, no switching.
 - `assets/bundled/customer.json` = `salt` (32 hex), `display_name`, `dataset_id`, `dataset_version`, `expires_at`, `built_at`. Nothing secret. `CustomerConfig.fromJsonString` refuses a file without a valid `expires_at` / `built_at`.
-- `assets/bundled/<encrypted db>` = SQLCipher 4 file, copied as-is to app-private storage (Phase D), opened read-only.
+- `assets/bundled/<encrypted db>` = SQLCipher 4 file, copied as-is to app-private storage (Phase D), opened read-only (except once, to make its search indexes: see "Small APK").
 
 ## Crypto contract (must be identical in `lib/services/key_derivation.dart` and `tools/encrypt_db.py`)
 - Mobile normalised to exactly 10 digits: strip spaces/dashes/dots/brackets, drop leading `+91`, digits only, 12 digits starting `91` drop `91`, 11 digits starting `0` drop `0`.
@@ -41,6 +41,14 @@ Original plan: `ElecSarthi Offline App — Build Plan.md` (v1.0 import-based mod
 - Slip PNGs for sharing are deleted 20 s after the share sheet returns, on startup, and on logout (`PlatformSlipOutput`). Android Print goes via a PDF of images; Bluetooth printing writes no file at all (drawn in memory, sent over the socket).
 - Never read debug-only Flutter properties (e.g. `debugNeedsPaint`) outside `kDebugMode`: they throw in release (this broke slip print/share in release builds). Always test print/share on a RELEASE build.
 - Emulator tips: `adb emu screenrecord screenshot <dir>` takes a host-side screenshot (bypasses FLAG_SECURE, debug use only); `adb shell input text` needs `%s` for spaces; disable the Gboard stylus tutorial (`settings put secure stylus_handwriting_enabled 0`) or it eats keystrokes; debug builds need ~40 s to start.
+
+## Small APK: indexes made on the phone, compressed libraries
+- **Shipped files have no indexes** (they are ~50% of an AC file, ~20% of a ward file). `customer_build.prepare` calls `compact_db.strip_indexes` on the TEMPORARY copy: indexes dropped, their `CREATE INDEX` texts saved as a JSON list in `app_meta` `build_indexes`, `sqlite_stat1` kept, AC format name `compact-1` -> `compact-2` (the app reads both). The customer's `.db` keeps its indexes.
+- `VoterRepository.open`: after the key is proven, missing `build_indexes` are made ONCE in one transaction inside the encrypted file (`writableOpener`; the journal is encrypted too), then the file is reopened read-only. Login shows "Preparing search" (`repository.indexing`). 5 lakh voters: about 3-5 s on the emulator. If it fails (phone full) the app still works, only slower, and tries again at the next start.
+- The file grows, so `EncryptedDataSource.fileChanged()` writes the new size into the marker. A leftover `dataset.enc-journal` (app killed half-way) = not current = the file is copied again; the journal is deleted before every copy, never applied to a new file.
+- `useLegacyPackaging = true` (build.gradle.kts): native libraries are compressed in the APK (-13 MB); Android unpacks them at install, so the installed size is a little larger.
+- Launcher icons are WebP. The slip font holds only weights 400-800 at normal width (`fontTools.varLib.instancer`, `wdth=100, wght=400:800`): do not use other weights with it.
+- Sizes (arm64): app without data about 12 MB; 5 lakh voters 41 MB (was about 89 MB).
 
 ## Validity period and trusted time
 - Every APK expires. `expires_at` = 23:59:59 IST on the end date (`tools/customer_build.py` `resolve_validity`: from `valid_until` YYYY-MM-DD or `validity_months`, at most 5 years, not in the past; REQUIRED, the build stops without it), `built_at` = build time (IST). Both go into customer.json; `verify-apk` checks the APK's `expires_at` is the one the key was made with. Web builder: required "Validity" select (1/2/3/6 months or a custom date, `validity` / `valid_until` form fields, resolved by `core.validate_form`, written as `valid_until` into customer_input.json); "Valid till <date>" is in the build summary, the result card and credentials.txt.
@@ -133,7 +141,7 @@ Original plan: `ElecSarthi Offline App — Build Plan.md` (v1.0 import-based mod
 
 ## Vidhan Sabha: one AC = one compact SQLite file (up to 8-10 lakh voters)
 - Workflow: **Excel / CSV files (or a folder) -> `py -3 tools/ac_to_db.py --ac 40 --name "अमरोहा" D:\AC40` -> `UP-VS-2027-AC-040_v1.db` -> web builder -> encrypted APK.** Read row by row; repeated or missing voter IDs are kept and reported in `*_issues.csv`. A ward-format file with more than 60,000 voters (`compact_db.COMPACT_ABOVE`) is converted by `customer_build.prepare` too. Smaller ward files are untouched.
-- **Compact format** (`tools/compact_db.py`, `app_meta.format` = `compact-1`): narrow voter table `v` (ids 1..N by part, serial) + lists of different names `n`, houses `h`, places `p`, genders `g`, relations `r`; `voters` is a VIEW with the ward columns (no `rowid`: use `id`). `compact()` compares every voter with the source before it returns. 8 lakh synthetic voters: 603 MB in the ward format, 110 MB compact.
+- **Compact format** (`tools/compact_db.py`, `app_meta.format` = `compact-1`; `compact-2` = the same without indexes, as shipped): narrow voter table `v` (ids 1..N by part, serial) + lists of different names `n`, houses `h`, places `p`, genders `g`, relations `r`; `voters` is a VIEW with the ward columns (no `rowid`: use `id`). `compact()` compares every voter with the source before it returns. 8 lakh synthetic voters: 603 MB in the ward format, 110 MB compact.
 - **Reader** = `lib/services/compact_queries.dart` (`VoterRepository._compact`, `VoterRepository.paged`). Same results and order as the ward search (checked against it on 8 lakh voters). Table/index names, `STD_EPIC_GLOB` and the format name must match `compact_db.py`; a changed layout needs a new format name on both sides. Only the two-box search is supported.
 - **Pages**: `VoterSearchController(pageSize: 25, paged: true)`; one page in memory, `goToPage`; the pager bar (`page-first|prev|number|next|last`) is under the list. Matching ids are read 5,000 at a time, so turning pages does not search again. Ward files keep the endless list.
 - `app_meta` `ac_no` / `ac_name` instead of `ward_no`: header "विधानसभा 40 अमरोहा", slip label "AC No" (`voters.ward_no` holds the AC number). `ps_no` = part number when the data has no booth number.
@@ -169,7 +177,7 @@ Original plan: `ElecSarthi Offline App — Build Plan.md` (v1.0 import-based mod
 `lib/models`, `lib/services`, `lib/screens`, `lib/widgets`; `lib/app.dart` (MaterialApp), `lib/main.dart`. `AppServices` (`lib/services/app_services.dart`) holds customer config, repository, auth, slip output; provided via `AppScope`.
 
 ## Search, detail, family, slips (unchanged from v1.0)
-- `VoterSearchController`: 450 ms debounce, generation counter drops stale results, results tied to the dataset open at creation, max 10,000 kept in memory.
+- `VoterSearchController`: 450 ms debounce, generation counter drops stale results, results tied to the dataset open at creation, max 10,000 kept in memory. `loadMore` / `goToPage` continue the search that is ON SCREEN (`_shown`), not the text being typed.
 - `VoterDetailScreen` / `FamilyScreen` / `SlipScreen`; `SlipWidget` (384 px, bundled NotoSansDevanagari) → PNG (`captureBoundaryPng`, ratio 3) → `buildSlipsPdf` (images only) → `Printing.layoutPdf`; share = PNGs in temp `slips/` + share_plus via the `SlipOutput` interface.
 
 ## Tests

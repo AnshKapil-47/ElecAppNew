@@ -48,8 +48,9 @@ class CompactQueries {
   CompactQueries._(
       this._db, this._total, this._familySpan, this._namesUpper, this._prefixes);
 
-  /// `app_meta` `format` this app can read.
-  static const format = 'compact-1';
+  /// `app_meta` `format` values this app can read: with its indexes, and as it
+  /// is shipped (the app makes them, see [VoterRepository.open]).
+  static const formats = {'compact-1', 'compact-2'};
 
   /// Page cache in KB: most of the lists and indexes stay decrypted in memory.
   static const cacheKb = 48000;

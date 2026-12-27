@@ -280,6 +280,9 @@ def make_icons(logo_bytes: bytes, theme: str, res: Path) -> list[str]:
     square = logo.crop((left, top, left + side, top + side))
     written = []
 
+    def save(im, p: Path) -> None:
+        im.save(p, "WEBP", quality=90, method=6)   # about a tenth of the PNG size
+
     def circle(px: int):
         big = px * 4
         im = square.resize((big, big), Image.LANCZOS)
@@ -289,11 +292,11 @@ def make_icons(logo_bytes: bytes, theme: str, res: Path) -> list[str]:
         return im.resize((px, px), Image.LANCZOS)
 
     for dens, (legacy, adaptive) in ICON_SIZES.items():
-        p = res / f"mipmap-{dens}" / "ic_launcher.png"
-        circle(legacy).save(p, "PNG")
+        p = res / f"mipmap-{dens}" / "ic_launcher.webp"
+        save(circle(legacy), p)
         written.append(str(p))
-        p = res / f"drawable-{dens}" / "ic_launcher_foreground.png"
-        circle(adaptive).save(p, "PNG")
+        p = res / f"drawable-{dens}" / "ic_launcher_foreground.webp"
+        save(circle(adaptive), p)
         written.append(str(p))
     colors = res / "values" / "colors.xml"
     colors.write_text(
@@ -307,8 +310,8 @@ def make_icons(logo_bytes: bytes, theme: str, res: Path) -> list[str]:
 def _icon_files(res: Path) -> list[Path]:
     files = []
     for dens in ICON_SIZES:
-        files.append(res / f"mipmap-{dens}" / "ic_launcher.png")
-        files.append(res / f"drawable-{dens}" / "ic_launcher_foreground.png")
+        files.append(res / f"mipmap-{dens}" / "ic_launcher.webp")
+        files.append(res / f"drawable-{dens}" / "ic_launcher_foreground.webp")
     files.append(res / "values" / "colors.xml")
     return files
 
@@ -328,7 +331,7 @@ def restore_icons(paths: Paths) -> bool:
     if not paths.icon_backup.exists():
         return False
     for f in paths.icon_backup.rglob("*"):
-        if f.is_file():
+        if f.is_file() and f.suffix != ".png":   # .png = a backup of an older version
             dest = paths.res / f.relative_to(paths.icon_backup)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(f, dest)
@@ -558,6 +561,7 @@ def prepare(paths: Paths, code: str, generate: bool = False) -> dict:
                 patched = small
             else:
                 SK.add_search_keys(patched)    # sound-alike name keys (see search_keys.py)
+            CD.strip_indexes(patched)          # the phone makes them again at the first login
             info = E.encrypt_and_verify(patched, enc_path, data["mobile"], password, salt,
                                        validity["expires_at"])
         customer_json = {

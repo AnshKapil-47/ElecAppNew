@@ -40,6 +40,14 @@ android {
         noCompress += "enc"
     }
 
+    // Native libraries compressed in the APK: about 13 MB less to send and download.
+    // Android unpacks them once at install.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

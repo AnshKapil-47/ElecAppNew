@@ -53,6 +53,11 @@ class VoterSearchController extends ChangeNotifier {
   int _generation = 0;
   Timer? _timer;
   bool _resultsFiltered = false;
+
+  /// The search whose results are on screen. More of them must come from the SAME
+  /// search, even while the user is already typing the next one.
+  ({String query, String? query2, Map<String, Object?> filters}) _shown =
+      (query: '', query2: null, filters: const {});
   bool _disposed = false;
 
   String get query => _query;
@@ -177,6 +182,7 @@ class VoterSearchController extends ChangeNotifier {
           query: query, query2: query2, filters: filters, limit: pageSize);
       if (gen != _generation || _stale) return;
       _items = page;
+      _shown = (query: query, query2: query2, filters: filters);
       _page = 0;
       _resultsFiltered = query.trim().isNotEmpty ||
           (query2 ?? '').trim().isNotEmpty ||
@@ -210,9 +216,9 @@ class VoterSearchController extends ChangeNotifier {
     _notify();
     try {
       final page = await repository.search(
-        query: _query,
-        query2: _q2,
-        filters: Map<String, Object?>.of(_filters),
+        query: _shown.query,
+        query2: _shown.query2,
+        filters: _shown.filters,
         limit: pageSize,
         offset: _items.length,
       );
@@ -244,9 +250,9 @@ class VoterSearchController extends ChangeNotifier {
     _notify();
     try {
       final items = await repository.search(
-        query: _query,
-        query2: _q2,
-        filters: Map<String, Object?>.of(_filters),
+        query: _shown.query,
+        query2: _shown.query2,
+        filters: _shown.filters,
         limit: pageSize,
         offset: page * pageSize,
       );

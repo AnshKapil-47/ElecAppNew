@@ -107,7 +107,8 @@ class MainActivity : FlutterActivity() {
                 part.delete()
                 if (total > 0) {
                     // Not enough room: say so plainly instead of failing half-way.
-                    val needed = total + 8L * 1024 * 1024
+                    // (The search indexes made at the first login need as much again.)
+                    val needed = total * 22 / 10 + 8L * 1024 * 1024
                     val free = StatFs((part.parentFile ?: filesDir).path).availableBytes
                     if (free < needed) {
                         val mb = (needed + 1024 * 1024 - 1) / (1024 * 1024)

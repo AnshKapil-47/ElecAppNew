@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:path/path.dart' as p;
 import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 import 'package:sqflite_sqlcipher/sqlite_api.dart';
@@ -40,6 +42,9 @@ Future<Database> _openWithSqlCipher(String path, {String? password}) =>
     cipher.openDatabase(path,
         readOnly: true, singleInstance: false, password: password);
 
+Future<Database> _openWritable(String path, {String? password}) =>
+    cipher.openDatabase(path, singleInstance: false, password: password);
+
 /// How the search text is matched.
 class _Plan {
   const _Plan(this.idPrefix);
@@ -61,6 +66,9 @@ class VoterRepository {
   /// the app always uses SQLCipher.
   static DatabaseOpener defaultOpener = _openWithSqlCipher;
 
+  /// Opens the file for the one-time [_buildIndexes]; tests replace it too.
+  static DatabaseOpener writableOpener = _openWritable;
+
   final DatabaseOpener _opener;
   Database? _db;
   DatasetInfo? _dataset;
@@ -72,6 +80,11 @@ class VoterRepository {
   String? _familyColumn;
   String? _mobileColumn;
   final Map<String, bool> _idHits = {};
+
+  final ValueNotifier<double?> _indexing = ValueNotifier(null);
+
+  /// 0..1 while the search indexes are being made (first login), else null.
+  ValueListenable<double?> get indexing => _indexing;
 
   /// Set when the file is in the compact format (a whole Vidhan Sabha AC); it
   /// then answers every query. Null = an ordinary ward file.
@@ -210,12 +223,17 @@ class VoterRepository {
   /// Throws [DatasetKeyException] when the file will not unlock and
   /// [DatasetOpenException] (a [DatasetFormatException] when the file is not in
   /// the ward format) when it unlocks but its content is unusable.
-  Future<void> open(String path, {Uint8List? key}) async {
+  ///
+  /// A shipped file comes without its indexes (`strip_indexes` in
+  /// tools/compact_db.py): they are made here once, inside the encrypted file.
+  /// [onFileChanged] is called after that (the file is bigger now).
+  Future<void> open(String path,
+      {Uint8List? key, Future<void> Function()? onFileChanged}) async {
     await close();
+    final password = key == null ? null : sqlCipherKeyText(key);
     Database db;
     try {
-      db = await _opener(path,
-          password: key == null ? null : sqlCipherKeyText(key));
+      db = await _opener(path, password: password);
     } on DatabaseException {
       throw DatasetKeyException();
     }
@@ -225,6 +243,17 @@ class VoterRepository {
     } on DatabaseException {
       await db.close();
       throw DatasetKeyException();
+    }
+    final missing = await _missingIndexes(db);
+    if (missing.isNotEmpty) {
+      await db.close();
+      final built = await _buildIndexes(path, password, missing);
+      if (built) await onFileChanged?.call();
+      try {
+        db = await _opener(path, password: password);
+      } on DatabaseException {
+        throw DatasetOpenException('The data file could not be opened again.');
+      }
     }
     try {
       // Keep the whole ward (about 15 MB for 27,000 voters) decrypted in memory
@@ -247,6 +276,57 @@ class VoterRepository {
       electionType: _meta.electionType,
       version: _meta.datasetVersion,
     );
+  }
+
+  static final _createIndex = RegExp(
+      r'^CREATE (?:UNIQUE )?INDEX (\w+)\s+ON \w+\s*\(', caseSensitive: false);
+
+  /// The `build_indexes` statements of `app_meta` whose index is not there yet.
+  static Future<List<String>> _missingIndexes(Database db) async {
+    try {
+      final rows = await db
+          .rawQuery("SELECT value FROM app_meta WHERE key = 'build_indexes'");
+      if (rows.isEmpty) return const [];
+      final there = {
+        for (final r in await db
+            .rawQuery("SELECT name FROM sqlite_master WHERE type = 'index'"))
+          '${r['name']}'
+      };
+      return [
+        for (final sql in jsonDecode('${rows.first['value']}') as List)
+          if (_createIndex.firstMatch('$sql') case final m?
+              when !there.contains(m.group(1)))
+            '$sql'
+      ];
+    } catch (_) {
+      return const []; // no app_meta or a bad list: [_load] judges the file
+    }
+  }
+
+  /// Makes the indexes in one transaction. Without them every search still works,
+  /// only slowly, so a failure (phone full) does not stop the login; the next
+  /// start tries again.
+  Future<bool> _buildIndexes(
+      String path, String? password, List<String> statements) async {
+    Database? db;
+    _indexing.value = 0;
+    try {
+      db = await writableOpener(path, password: password);
+      await db.rawQuery('PRAGMA journal_mode = DELETE');
+      await db.rawQuery('PRAGMA cache_size = -${CompactQueries.cacheKb}');
+      await db.transaction((txn) async {
+        for (var i = 0; i < statements.length; i++) {
+          await txn.execute(statements[i]);
+          _indexing.value = (i + 1) / statements.length;
+        }
+      });
+      return true;
+    } on DatabaseException {
+      return false;
+    } finally {
+      await db?.close();
+      _indexing.value = null;
+    }
   }
 
   Future<void> close() async {
@@ -323,7 +403,7 @@ class VoterRepository {
 
     _meta = DatasetMeta(await _readMeta(db));
     if (_meta.format.isNotEmpty) {
-      if (_meta.format != CompactQueries.format) {
+      if (!CompactQueries.formats.contains(_meta.format)) {
         _tableColumns = [];
         throw DatasetFormatException('This data file (${_meta.format}) needs a '
             'newer version of the app.');

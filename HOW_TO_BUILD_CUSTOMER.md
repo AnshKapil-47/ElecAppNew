@@ -11,7 +11,8 @@ mobile number and password. Everything is built on this Windows PC with one comm
    Election name, slip header and dataset prefix are at the top of `ac_to_db.py`.
 3. Upload that `.db` in the web builder and generate the APK as usual.
 
-Use the `--version 2` option for corrected data. The phone needs free space for the APK and once more for the data.
+Use the `--version 2` option for corrected data. The APK is about 40 MB for 5 lakh voters. The phone needs
+about 3-4 times that free (the app makes its search indexes once, at the first login).
 
 ## New PC? Start here
 
