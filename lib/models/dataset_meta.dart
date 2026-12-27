@@ -18,6 +18,13 @@ class DatasetMeta {
 
   /// The ward number (`app_meta` `ward_no`), '' when not set.
   String get wardNo => (values['ward_no'] ?? '').trim();
+
+  /// The Vidhan Sabha constituency (`ac_no`, `ac_name`), '' for a ward file.
+  String get acNo => (values['ac_no'] ?? '').trim();
+  String get acName => (values['ac_name'] ?? '').trim();
+
+  /// '' = the ward format; else the compact format's name (big files).
+  String get format => (values['format'] ?? '').trim();
   int get voterCount => int.tryParse(values['voter_count'] ?? '') ?? 0;
 
   /// The column holding the voter's mobile number.

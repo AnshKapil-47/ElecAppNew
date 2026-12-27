@@ -21,6 +21,10 @@ abstract class EncryptedDataSource {
   /// Path of the installed encrypted database, or null when it is not there.
   Future<String?> encryptedPath();
 
+  /// The app itself changed the stored file (it made the search indexes in it):
+  /// remember the new size, or the next start would copy the file again.
+  Future<void> fileChanged();
+
   /// Deletes the stored copy (the validity of this APK ran out).
   Future<void> wipe();
 
@@ -82,12 +86,16 @@ class AppStorageDataSource extends EncryptedDataSource {
   File get _marker => File(p.join(_directory.path, markerName));
   File get _partial => File('${file.path}.part');
 
+  /// SQLite's journal: only there when making the indexes was interrupted.
+  File get _journal => File('${file.path}-journal');
+
   /// True when the stored copy matches this APK exactly.
   /// A different dataset_id, a newer OR older dataset_version (an APK can be
   /// installed over a newer one), a different salt (rebuilt APK) or a file with
-  /// the wrong size all mean: copy again.
+  /// the wrong size all mean: copy again. So does a half-made index.
   Future<bool> _isCurrent() async {
     if (!await file.exists() || !await _marker.exists()) return false;
+    if (await _journal.exists()) return false;
     final m = InstalledMarker.tryParse(await _marker.readAsString());
     if (m == null) return false;
     return m.datasetId == _customer.datasetId &&
@@ -102,7 +110,7 @@ class AppStorageDataSource extends EncryptedDataSource {
 
   @override
   Future<void> wipe() async {
-    for (final f in [file, _marker, _partial]) {
+    for (final f in [file, _marker, _partial, _journal]) {
       if (await f.exists()) await f.delete();
     }
   }
@@ -116,6 +124,8 @@ class AppStorageDataSource extends EncryptedDataSource {
 
     // Forget the old copy first so a crash half-way can never look finished.
     if (await _marker.exists()) await _marker.delete();
+    // A journal must never be applied to the new copy.
+    if (await _journal.exists()) await _journal.delete();
     final int size;
     try {
       size = await _copier.copy(
@@ -129,9 +139,16 @@ class AppStorageDataSource extends EncryptedDataSource {
       await file.delete();
       throw AssetCopyException('The copied data file is incomplete.');
     }
-    await _marker.writeAsString(InstalledMarker(
-            _customer.datasetId, _customer.datasetVersion, _customer.saltHex, stored)
-        .toJson());
+    await _writeMarker(stored);
     return true;
   }
+
+  @override
+  Future<void> fileChanged() async => _writeMarker(await file.length());
+
+  Future<void> _writeMarker(int size) => _marker.writeAsString(
+      InstalledMarker(_customer.datasetId, _customer.datasetVersion,
+              _customer.saltHex, size)
+          .toJson(),
+      flush: true);
 }

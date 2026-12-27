@@ -118,10 +118,20 @@ class _LoginScreenState extends State<LoginScreen> {
     final waiting = _waitLeft > Duration.zero;
 
     if (_busy) {
-      return const Scaffold(
-        body: BrandedLoading(
-          title: 'Logging in…',
-          detail: 'Checking your mobile number and password',
+      return Scaffold(
+        body: ValueListenableBuilder<double?>(
+          valueListenable: services.repository.indexing,
+          builder: (_, progress, _) => progress == null
+              ? const BrandedLoading(
+                  title: 'Logging in…',
+                  detail: 'Checking your mobile number and password',
+                )
+              : BrandedLoading(
+                  title: 'Preparing search',
+                  detail: 'Only the first time. Please keep the app open.',
+                  progress: progress,
+                  percentText: '${(progress * 100).floor()}%',
+                ),
         ),
       );
     }

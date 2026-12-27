@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:path/path.dart' as p;
 import 'package:sqflite_sqlcipher/sqflite.dart' as cipher;
 import 'package:sqflite_sqlcipher/sqlite_api.dart';
@@ -9,6 +11,7 @@ import '../models/dataset_info.dart';
 import '../models/dataset_meta.dart';
 import '../models/voter.dart';
 import '../models/ward_schema.dart';
+import 'compact_queries.dart';
 import 'key_derivation.dart';
 import 'search_keys.dart';
 import 'mobile_numbers.dart';
@@ -39,6 +42,9 @@ Future<Database> _openWithSqlCipher(String path, {String? password}) =>
     cipher.openDatabase(path,
         readOnly: true, singleInstance: false, password: password);
 
+Future<Database> _openWritable(String path, {String? password}) =>
+    cipher.openDatabase(path, singleInstance: false, password: password);
+
 /// How the search text is matched.
 class _Plan {
   const _Plan(this.idPrefix);
@@ -60,6 +66,9 @@ class VoterRepository {
   /// the app always uses SQLCipher.
   static DatabaseOpener defaultOpener = _openWithSqlCipher;
 
+  /// Opens the file for the one-time [_buildIndexes]; tests replace it too.
+  static DatabaseOpener writableOpener = _openWritable;
+
   final DatabaseOpener _opener;
   Database? _db;
   DatasetInfo? _dataset;
@@ -71,6 +80,15 @@ class VoterRepository {
   String? _familyColumn;
   String? _mobileColumn;
   final Map<String, bool> _idHits = {};
+
+  final ValueNotifier<double?> _indexing = ValueNotifier(null);
+
+  /// 0..1 while the search indexes are being made (first login), else null.
+  ValueListenable<double?> get indexing => _indexing;
+
+  /// Set when the file is in the compact format (a whole Vidhan Sabha AC); it
+  /// then answers every query. Null = an ordinary ward file.
+  CompactQueries? _compact;
 
   /// Size of the SQLite page cache in KB (negative cache_size = KB).
   static const cachePageKb = 24000;
@@ -85,8 +103,13 @@ class VoterRepository {
   /// True when similar-sounding names are searched for this file.
   bool get fuzzyActive =>
       fuzzy &&
-      _tableColumns.contains(keyNameHi) &&
-      _tableColumns.contains(keyNameEn);
+      (_compact != null ||
+          (_tableColumns.contains(keyNameHi) &&
+              _tableColumns.contains(keyNameEn)));
+
+  /// True for a big (AC) file: the list is shown in numbered pages instead of
+  /// one endless list.
+  bool get paged => _compact != null;
 
   /// Filter key for "has a mobile number" (data or added on the device).
   static const hasMobileFilter = '__has_mobile';
@@ -200,12 +223,17 @@ class VoterRepository {
   /// Throws [DatasetKeyException] when the file will not unlock and
   /// [DatasetOpenException] (a [DatasetFormatException] when the file is not in
   /// the ward format) when it unlocks but its content is unusable.
-  Future<void> open(String path, {Uint8List? key}) async {
+  ///
+  /// A shipped file comes without its indexes (`strip_indexes` in
+  /// tools/compact_db.py): they are made here once, inside the encrypted file.
+  /// [onFileChanged] is called after that (the file is bigger now).
+  Future<void> open(String path,
+      {Uint8List? key, Future<void> Function()? onFileChanged}) async {
     await close();
+    final password = key == null ? null : sqlCipherKeyText(key);
     Database db;
     try {
-      db = await _opener(path,
-          password: key == null ? null : sqlCipherKeyText(key));
+      db = await _opener(path, password: password);
     } on DatabaseException {
       throw DatasetKeyException();
     }
@@ -215,6 +243,17 @@ class VoterRepository {
     } on DatabaseException {
       await db.close();
       throw DatasetKeyException();
+    }
+    final missing = await _missingIndexes(db);
+    if (missing.isNotEmpty) {
+      await db.close();
+      final built = await _buildIndexes(path, password, missing);
+      if (built) await onFileChanged?.call();
+      try {
+        db = await _opener(path, password: password);
+      } on DatabaseException {
+        throw DatasetOpenException('The data file could not be opened again.');
+      }
     }
     try {
       // Keep the whole ward (about 15 MB for 27,000 voters) decrypted in memory
@@ -239,6 +278,57 @@ class VoterRepository {
     );
   }
 
+  static final _createIndex = RegExp(
+      r'^CREATE (?:UNIQUE )?INDEX (\w+)\s+ON \w+\s*\(', caseSensitive: false);
+
+  /// The `build_indexes` statements of `app_meta` whose index is not there yet.
+  static Future<List<String>> _missingIndexes(Database db) async {
+    try {
+      final rows = await db
+          .rawQuery("SELECT value FROM app_meta WHERE key = 'build_indexes'");
+      if (rows.isEmpty) return const [];
+      final there = {
+        for (final r in await db
+            .rawQuery("SELECT name FROM sqlite_master WHERE type = 'index'"))
+          '${r['name']}'
+      };
+      return [
+        for (final sql in jsonDecode('${rows.first['value']}') as List)
+          if (_createIndex.firstMatch('$sql') case final m?
+              when !there.contains(m.group(1)))
+            '$sql'
+      ];
+    } catch (_) {
+      return const []; // no app_meta or a bad list: [_load] judges the file
+    }
+  }
+
+  /// Makes the indexes in one transaction. Without them every search still works,
+  /// only slowly, so a failure (phone full) does not stop the login; the next
+  /// start tries again.
+  Future<bool> _buildIndexes(
+      String path, String? password, List<String> statements) async {
+    Database? db;
+    _indexing.value = 0;
+    try {
+      db = await writableOpener(path, password: password);
+      await db.rawQuery('PRAGMA journal_mode = DELETE');
+      await db.rawQuery('PRAGMA cache_size = -${CompactQueries.cacheKb}');
+      await db.transaction((txn) async {
+        for (var i = 0; i < statements.length; i++) {
+          await txn.execute(statements[i]);
+          _indexing.value = (i + 1) / statements.length;
+        }
+      });
+      return true;
+    } on DatabaseException {
+      return false;
+    } finally {
+      await db?.close();
+      _indexing.value = null;
+    }
+  }
+
   Future<void> close() async {
     final db = _db;
     _db = null;
@@ -250,6 +340,7 @@ class VoterRepository {
     _subtitleColumn = null;
     _familyColumn = null;
     _mobileColumn = null;
+    _compact = null;
     _idHits.clear();
     _addedDirty = true;
     if (db != null && db.isOpen) await db.close();
@@ -293,7 +384,7 @@ class VoterRepository {
   Future<void> _load(Database db) async {
     final tables = {
       for (final r in await db
-          .rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'"))
+          .rawQuery("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')"))
         '${r['name']}'
     };
     final info = tables.contains('voters')
@@ -311,6 +402,14 @@ class VoterRepository {
     }
 
     _meta = DatasetMeta(await _readMeta(db));
+    if (_meta.format.isNotEmpty) {
+      if (!CompactQueries.formats.contains(_meta.format)) {
+        _tableColumns = [];
+        throw DatasetFormatException('This data file (${_meta.format}) needs a '
+            'newer version of the app.');
+      }
+      _compact = await CompactQueries.open(db, _meta.values);
+    }
     _config = await _readConfig(db);
     if (_config.isEmpty) {
       _tableColumns = [];
@@ -617,6 +716,15 @@ class VoterRepository {
     _addedDirty = false;
   }
 
+  CompactSearch _compactSearch(
+          String query, String? query2, Map<String, Object?> filters) =>
+      CompactSearch(
+          query: query,
+          query2: query2 ?? '',
+          filters: filters,
+          fuzzy: fuzzy,
+          addedKeys: _addedKeys);
+
   /// One page of matches in the order the data was prepared in (part, serial);
   /// a voter ID typed in full comes first.
   ///
@@ -631,6 +739,11 @@ class VoterRepository {
     int offset = 0,
   }) async {
     await _syncAdded(filters);
+    final compact = _compact;
+    if (compact != null) {
+      return compact.search(_compactSearch(query, query2, filters),
+          limit < 1 ? 1 : limit, offset < 0 ? 0 : offset);
+    }
     final plan = await _plan(query2 ?? query);
     final w = _where(query, filters, plan, query2: query2);
     final id = plan.idPrefix;
@@ -660,6 +773,10 @@ class VoterRepository {
     Map<String, Object?> filters = const {},
   }) async {
     await _syncAdded(filters);
+    final compact = _compact;
+    if (compact != null) {
+      return compact.count(_compactSearch(query, query2, filters));
+    }
     final w =
         _where(query, filters, await _plan(query2 ?? query), query2: query2);
     return cipher.Sqflite.firstIntValue(await _open
@@ -692,6 +809,11 @@ class VoterRepository {
   }) async {
     if (!_tableColumns.contains(column)) return [];
     await _syncAdded(filters);
+    final compact = _compact;
+    if (compact != null) {
+      return _naturalOrder(await compact.options(
+          column, _compactSearch(query, query2, filters)));
+    }
     final w = _where(query, filters, await _plan(query2 ?? query),
         excludeColumn: column, query2: query2);
     final c = _q(column);
@@ -713,6 +835,10 @@ class VoterRepository {
                 ? '${r['v']} — ${r['n']}'.trim()
                 : '${r['v']}')
     ];
+    return _naturalOrder(out);
+  }
+
+  static List<FilterOption> _naturalOrder(List<FilterOption> out) {
     if (out.any((o) => o.value is String)) {
       out.sort((a, b) => naturalCompare('${a.value}', '${b.value}'));
     }
@@ -734,6 +860,8 @@ class VoterRepository {
   Future<int> familyCount(String familyId) async {
     final fam = _familyColumn;
     if (fam == null || familyId.isEmpty) return 0;
+    final compact = _compact;
+    if (compact != null) return compact.familyCount(familyId);
     return cipher.Sqflite.firstIntValue(await _open.rawQuery(
             'SELECT COUNT(*) FROM voters WHERE ${_q(fam)} = ?', [familyId])) ??
         0;
@@ -744,6 +872,11 @@ class VoterRepository {
       {int limit = 50, int offset = 0}) async {
     final fam = _familyColumn;
     if (fam == null || familyId.isEmpty) return [];
+    final compact = _compact;
+    if (compact != null) {
+      return compact.family(familyId,
+          limit: limit < 1 ? 1 : limit, offset: offset < 0 ? 0 : offset);
+    }
     final rows = await _open.rawQuery(
         'SELECT rowid AS __rid, * FROM voters WHERE ${_q(fam)} = ? '
         'ORDER BY rowid LIMIT ? OFFSET ?',
@@ -755,6 +888,8 @@ class VoterRepository {
   Future<List<Voter>> familyMembers(String familyId) async {
     final fam = _familyColumn;
     if (fam == null || familyId.isEmpty) return [];
+    final compact = _compact;
+    if (compact != null) return compact.family(familyId);
     final rows = await _open.rawQuery(
         'SELECT rowid AS __rid, * FROM voters WHERE ${_q(fam)} = ? ORDER BY rowid',
         [familyId]);

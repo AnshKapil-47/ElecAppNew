@@ -108,7 +108,8 @@ class AuthService {
     final path = await data.encryptedPath();
     if (path == null) return false;
     try {
-      await repository.open(path, key: _hexToBytes(keyHex));
+      await repository.open(path,
+          key: _hexToBytes(keyHex), onFileChanged: data.fileChanged);
       if (!_isThisCustomersData()) {
         await repository.close();
         await _forgetSession();
@@ -148,7 +149,7 @@ class AuthService {
           'The customer data is not installed on this phone.');
     }
     try {
-      await repository.open(path, key: key);
+      await repository.open(path, key: key, onFileChanged: data.fileChanged);
     } on DatasetKeyException {
       return invalid();
     } on DatasetOpenException catch (e) {

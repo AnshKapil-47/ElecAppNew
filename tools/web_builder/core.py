@@ -176,7 +176,7 @@ _ERROR_RULES = [
     (r"No space left|not enough space|There is not enough space",
      "The disk is full.", "Free about 10 GB on this drive and try again."),
     (r"Customer folder not found|data\.db|not in the ElecSarthi ward format|Missing columns",
-     "The customer data is not usable.", "Upload the ward .db made by tools\\excel_to_db.py again."),
+     "The customer data is not usable.", "Upload the .db made by tools\\excel_to_db.py or tools\\ac_to_db.py again."),
     (r"flutter build failed|Execution failed for task|BUILD FAILED|Gradle",
      "The Android build failed.", "Open \"Show details\" below and send the last lines to the developer."),
 ]
@@ -218,6 +218,8 @@ def inspect_db(path: Path) -> dict:
         out["slip_footer"] = meta.get("slip_footer", "") or ""
         out["whatsapp_greeting"] = meta.get("whatsapp_greeting", "") or ""
         out["ward_no"] = (meta.get("ward_no") or "").strip()
+        out["ac_no"] = (meta.get("ac_no") or "").strip()          # Vidhan Sabha (ac_to_db.py)
+        out["ac_name"] = (meta.get("ac_name") or "").strip()
         # prefill for the "Slip design" section from app_meta: the slip header is the election
         # name line (party line stays for the person to fill in), the dataset name is the
         # constituency / election line. Both can be changed on the page.
@@ -227,15 +229,17 @@ def inspect_db(path: Path) -> dict:
         # print it twice
         out["slip_election"] = "" if name == out["slip_header"].strip() else name
         out["slip_sample"] = slip_sample_fields(c)
-        out["parts"] = c.execute("SELECT COUNT(DISTINCT part_no) FROM voters").fetchone()[0]
-        out["booths"] = c.execute("SELECT COUNT(DISTINCT ps_no) FROM voters").fetchone()[0]
-        out["families"] = c.execute(
-            "SELECT COUNT(DISTINCT family_id) FROM voters WHERE family_id IS NOT NULL").fetchone()[0]
+        # a compact (AC) file keeps these in small tables; counting through its `voters` view is slow
+        compact = str(meta.get("format") or "").startswith("compact-")
+        places, families, family = ("p", "v", "family") if compact else ("voters", "voters", "family_id")
+        out["parts"] = c.execute(f"SELECT COUNT(DISTINCT part_no) FROM {places}").fetchone()[0]
+        out["booths"] = c.execute(f"SELECT COUNT(DISTINCT ps_no) FROM {places}").fetchone()[0]
+        out["families"] = c.execute(f"SELECT COUNT(DISTINCT {family}) FROM {families}").fetchone()[0]
         declared = _num(meta.get("voter_count"))
         if declared < 1e9 and int(declared) != info["voters"]:
             out["warnings"].append(
                 f'app_meta says voter_count {int(declared)} but the file has {info["voters"]} voters.')
-        if not out["ward_no"]:
+        if not out["ward_no"] and not out["ac_no"]:
             out["warnings"].append("app_meta has no ward_no; the app bar will not show the ward.")
         if not meta.get("dataset_name"):
             out["warnings"].append("app_meta has no dataset_name; the dataset id is used instead.")
@@ -245,7 +249,7 @@ def inspect_db(path: Path) -> dict:
         rows = c.execute(
             "SELECT name_hi, name_en, relation_type, relation_type_en, relative_name_hi, "
             "relative_name_en, age, house_no, part_no, serial_no FROM voters "
-            f"ORDER BY rowid LIMIT {SAMPLE_ROWS}").fetchall()
+            f"ORDER BY id LIMIT {SAMPLE_ROWS}").fetchall()
         out["rows"] = [_preview_row(r) for r in rows]
     except sqlite3.DatabaseError as e:
         return {"valid": False, "error": f"The database could not be read: {e}"}
@@ -320,7 +324,7 @@ def slip_sample_fields(c: sqlite3.Connection) -> list[dict]:
         names = [d[0] for d in cur.description]
         cfg = [dict(zip(names, r)) for r in cur.fetchall()]
         real = [r[1] for r in c.execute("PRAGMA table_info(voters)")]
-        cur = c.execute("SELECT * FROM voters ORDER BY rowid LIMIT 1")
+        cur = c.execute("SELECT * FROM voters ORDER BY id LIMIT 1")
         row = cur.fetchone()
         if row is None:
             return []

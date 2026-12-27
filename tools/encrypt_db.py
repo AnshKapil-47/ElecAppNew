@@ -163,7 +163,8 @@ def validate_plain_db(path: Path) -> dict:
     try:
         c = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
         try:
-            tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            tables = {r[0] for r in c.execute(
+                "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")}   # compact files: a view
             missing = [t for t in REQUIRED_TABLES if t not in tables]
             if missing:
                 raise BuildError(f"{path.name} is missing table(s): {', '.join(missing)}")
@@ -259,7 +260,7 @@ def verify_encrypted(original: Path, encrypted: Path, key: bytes) -> list[str]:
             voters = orig.execute("SELECT COUNT(*) FROM voters").fetchone()[0]
             # First/last row must be byte-identical too, not just the counts.
             for order in ("ASC", "DESC"):
-                q = f"SELECT * FROM voters ORDER BY rowid {order} LIMIT 1"
+                q = f"SELECT * FROM voters ORDER BY id {order} LIMIT 1"
                 if orig.execute(q).fetchone() != enc.execute(q).fetchone():
                     raise BuildError("CHECK FAILED: a voter row differs after encryption.")
             integrity = enc.execute("PRAGMA cipher_integrity_check").fetchall()

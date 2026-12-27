@@ -18,7 +18,7 @@ plus a local Windows tool that builds **one encrypted APK per customer** (one wa
 1. Run **`setup_builder.bat`** (installs/checks every tool, asks before each install).
 2. Give it the official **keystore** and passwords when asked (copied outside the project, git-ignored).
 3. Run **`start_builder.bat`**: the builder page opens in your browser.
-4. Prepare the ward data: **Excel** (one ward) -> `py -3 tools\excel_to_db.py Ward28.xlsx` -> `<DATASET>_v1.db`.
+4. Prepare the ward data: **Excel** (one ward) -> `py -3 tools\excel_to_db.py Ward28.xlsx` -> `<DATASET>_v1.db`. A whole Vidhan Sabha AC: `py -3 tools\ac_to_db.py --ac 40 --name "अमरोहा" D:\AC40`.
 5. In the builder page upload the `.db`, fill in the customer (mobile, password, validity, branding, slip design)
    and press **Generate APK**.
 6. The APK is written to `releases\<CODE>\ElecSarthi_<CODE>_v<n>.apk` (n = that customer's build number, app version `1.0.<n>`).
