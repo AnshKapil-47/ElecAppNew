@@ -43,6 +43,10 @@ _STD_EPIC = re.compile(r"[A-Z]{3}[0-9]{7}")
 PLACE = ["ward_no", "part_no", "ps_no", "polling_station", "section", "town",
          "police_station", "tehsil", "district", "pin_code"]
 
+# Columns only some files have (ward_schema.OPTIONAL_FIELDS): stored when any voter has a value.
+VOTER_EXTRA = ["review_flag", "deleted"]                  # differ from voter to voter -> v
+PLACE_EXTRA = [c for c in W.OPTIONAL_COLUMNS if c not in VOTER_EXTRA]     # -> p
+
 DDL = """
 CREATE TABLE v (id INTEGER PRIMARY KEY, name INTEGER, rel INTEGER, rt INTEGER, age INTEGER,
                 sex INTEGER, house INTEGER, voter_id TEXT, place INTEGER, serial_no INTEGER,
@@ -71,7 +75,7 @@ CREATE VIEW voters AS SELECT
   p.pin_code AS pin_code,
   CASE WHEN v.family IS NULL THEN NULL ELSE coalesce(
     (SELECT key FROM fam WHERE fam.id = v.family), {DERIVED_FAMILY}) END AS family_id,
-  v.mobile AS mobile
+  v.mobile AS mobile{{extra}}
 FROM v CROSS JOIN n a ON a.id = v.name CROSS JOIN n b ON b.id = v.rel
   CROSS JOIN r ON r.id = v.rt CROSS JOIN g ON g.id = v.sex
   CROSS JOIN h ON h.id = v.house CROSS JOIN p ON p.id = v.place
@@ -134,6 +138,14 @@ def compact(src, dst, log=lambda text: None) -> dict:
     try:
         out.executescript("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; "
                           "PRAGMA cache_size = -200000;" + DDL)
+        have = {r[1] for r in inp.execute("PRAGMA table_info(voters)")}
+        filled = [c for c in W.OPTIONAL_COLUMNS if c in have and inp.execute(
+            f"SELECT 1 FROM voters WHERE {c} IS NOT NULL AND {c} != '' LIMIT 1").fetchone()]
+        v_extra = [c for c in VOTER_EXTRA if c in filled]
+        p_extra = [c for c in PLACE_EXTRA if c in filled]
+        for table, columns in (("v", v_extra), ("p", p_extra)):
+            for c in columns:
+                out.execute(f"ALTER TABLE {table} ADD COLUMN {c} TEXT")
         for t in ("app_config", "app_meta"):
             sql = inp.execute("SELECT sql FROM sqlite_master WHERE name = ?", (t,)).fetchone()[0]
             out.execute(sql)
@@ -149,13 +161,15 @@ def compact(src, dst, log=lambda text: None) -> dict:
         cols = ["name_hi", "name_en", "relation_type", "relation_type_en", "relative_name_hi",
                 "relative_name_en", "age", "gender", "gender_en", "house_no", "voter_id",
                 "serial_no", "family_id", "mobile"]
-        sel = ", ".join(cols + PLACE)
+        sel = ", ".join(cols + v_extra + PLACE + p_extra)
+        n_v = len(cols) + len(v_extra)
         cur = inp.execute(f"SELECT {sel} FROM voters ORDER BY part_no, serial_no, id")
 
         def rows_out():
             for i, row in enumerate(cur, 1):
                 (nh, ne, rh, re_, fh, fe, age, gh, ge, house, vid, serial, fam, mob) = row[:14]
-                place = row[14:]
+                more = [_s(x).strip() or None for x in row[14:n_v]]
+                place = row[n_v:]
                 pid = places(place)
                 first.setdefault(pid, i)
                 last[pid] = i
@@ -177,20 +191,25 @@ def compact(src, dst, log=lambda text: None) -> dict:
                     log(f"{i:,} voters")
                 yield (i, names((_s(nh), _s(ne))), names((_s(fh), _s(fe))), rels((_s(rh), _s(re_))),
                        age, genders((_s(gh), _s(ge))), houses(house), vid, pid, serial, f,
-                       _s(mob).strip() or None)
+                       _s(mob).strip() or None, *more)
 
-        out.executemany("INSERT INTO v VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows_out())
+        out.executemany(f"INSERT INTO v VALUES ({','.join('?' * (12 + len(v_extra)))})", rows_out())
         out.executemany("INSERT INTO n VALUES (?,?,?,?,?)",
                         ((i, hi, en, SK.hi_key(hi), SK.en_key(en))
                          for (hi, en), i in names.ids.items()))
         out.executemany("INSERT INTO h VALUES (?,?)", ((i, t) for t, i in houses.ids.items()))
         out.executemany("INSERT INTO g VALUES (?,?,?)", ((i, *t) for t, i in genders.ids.items()))
         out.executemany("INSERT INTO r VALUES (?,?,?)", ((i, *t) for t, i in rels.ids.items()))
-        out.executemany(f"INSERT INTO p VALUES ({','.join('?' * 13)})",
+        columns = ["id"] + PLACE + p_extra + ["first_id", "last_id"]
+        out.executemany(f"INSERT INTO p ({','.join(columns)}) VALUES ({','.join('?' * len(columns))})",
                         ((i, *t, first[i], last[i]) for t, i in places.ids.items()))
         out.executemany("INSERT INTO fam VALUES (?,?)", fam_odd.items())
         out.executemany("INSERT INTO epfx VALUES (?)", ((x,) for x in sorted(prefixes)))
-        out.execute(VIEW)
+        out.execute(VIEW.replace("{extra}", "".join(
+            f",\n  {t}.{c} AS {c}" for t, cs in (("v", v_extra), ("p", p_extra)) for c in cs)))
+        for c in W.OPTIONAL_COLUMNS:
+            if c not in filled:
+                out.execute("DELETE FROM app_config WHERE column_name = ?", (c,))
 
         total = out.execute("SELECT COUNT(*) FROM v").fetchone()[0]
         span = max((fam_last[k] - fam_first[k] for k in fam_first), default=0)
@@ -205,7 +224,7 @@ def compact(src, dst, log=lambda text: None) -> dict:
         out.execute("ANALYZE")
         out.commit()
         out.execute("VACUUM")
-        _check_same(inp, out, total)
+        _check_same(inp, out, total, filled)
         return {"voters": total, "names": len(names.ids), "houses": len(houses.ids),
                 "places": len(places.ids)}
     finally:
@@ -248,9 +267,9 @@ def strip_indexes(path) -> int:
         con.close()
 
 
-def _check_same(inp, out, total: int) -> None:
+def _check_same(inp, out, total: int, extra: list) -> None:
     """Every voter must come back out of the compact file exactly as it went in."""
-    cols = W.REQUIRED_VOTER_COLUMNS[1:]
+    cols = W.REQUIRED_VOTER_COLUMNS[1:] + extra
     sel = ", ".join("age" if c == "age" else f"coalesce({c}, '')" for c in cols)
     a = inp.execute(f"SELECT {sel} FROM voters ORDER BY part_no, serial_no, id")
     b = out.execute(f"SELECT {sel} FROM voters ORDER BY id")
@@ -259,7 +278,7 @@ def _check_same(inp, out, total: int) -> None:
     for x, y in zip(a, b):
         n += 1
         if x != y and (x[:mob] + (str(x[mob]).strip(),) + x[mob + 1:]) != y:
-            raise ValueError(f"compact copy differs at voter {n}: {x} / {y}")
+            raise ValueError(f"compact copy differs at voter {n}")
     if n != total or a.fetchone() is not None or b.fetchone() is not None:
         raise ValueError("compact copy has a different number of voters")
 

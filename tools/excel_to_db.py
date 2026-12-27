@@ -153,7 +153,9 @@ def to_int(v):
     return None
 
 
-def build_rows(raw_rows, ward, issues):
+def build_rows(raw_rows, ward, issues, relation_optional=False):
+    """`relation_optional`: a missing relation stays empty (Vidhan Sabha Excel without that
+    column) instead of becoming "Other". `_extra` of a raw row = more columns, ready to store."""
     # most common town per ward, used when a cell is junk
     town_mode = Counter(clean_text(r.get("town")) for r in raw_rows
                         if clean_text(r.get("town")) not in JUNK_TOWN | {""})
@@ -164,7 +166,9 @@ def build_rows(raw_rows, ward, issues):
         vid = clean_text(r.get("voterid")).upper()
         rel_raw = clean_text(r.get("rel"))
         rel_hi, rel_en = RELATION_MAP.get(rel_raw, ("अन्य", "Other"))
-        if rel_raw not in RELATION_MAP:
+        if not rel_raw and relation_optional:
+            rel_hi = rel_en = ""
+        elif rel_raw not in RELATION_MAP:
             issues.append((ward, vid, "relation", rel_raw, "set to अन्य / Other"))
         g_raw = clean_text(r.get("gender"))
         if g_raw in GENDER_MAP:
@@ -216,6 +220,7 @@ def build_rows(raw_rows, ward, issues):
             # family = same ward + part + house number
             "family_id": (f"{ward}-{part}-" + re.sub(r"\s+", "", house).upper()) if house else None,
             "mobile": mobile if mobile and len(mobile) == 10 else None,
+            **r.get("_extra", {}),
         })
     out.sort(key=lambda x: (x["part_no"] or 0, x["serial_no"] or 0))
     return out

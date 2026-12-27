@@ -95,8 +95,9 @@ class SlipData {
         continue;
       }
       var value = text(n);
-      if (n == 'name_hi' && names.contains('name_en') && text('name_en').isNotEmpty) {
-        value = value.isEmpty ? text('name_en') : '$value (${text('name_en')})';
+      if (n == 'name_hi') {
+        final (:first, :second) = voter.names();
+        value = names.contains('name_en') && second.isNotEmpty ? '$first ($second)' : first;
       }
       if (n == 'relative_name_hi') {
         // only the name on the slip, no relation word

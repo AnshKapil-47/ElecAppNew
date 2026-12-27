@@ -6,7 +6,7 @@ mobile number and password. Everything is built on this Windows PC with one comm
 
 ## Vidhan Sabha (one AC, up to 8-10 lakh voters)
 
-1. Put all Excel or CSV files of the AC in one folder (same columns as the ward Excel; `MunWard` is not needed).
+1. Put all Excel or CSV files of the AC in one folder (the Vidhan Sabha Excel with ACNO, PARTNO, SRNO, VID, MVNAME ..., or the columns of the ward Excel).
 2. `py -3 tools/ac_to_db.py --ac 40 --name "अमरोहा" D:\AC40` -> `UP-VS-2027-AC-040_v1.db` and an `_issues.csv`.
    Election name, slip header and dataset prefix are at the top of `ac_to_db.py`.
 3. Upload that `.db` in the web builder and generate the APK as usual.
