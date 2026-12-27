@@ -39,6 +39,20 @@ FIELDS = [
     ("mobile",            "मोबाइल",               "Mobile",           0, 1, 0, 0, 0),
 ]
 
+# Columns a file MAY have (the Vidhan Sabha Excel has them, ward files do not); same layout.
+# They are only shown on the details screen (lib/screens/voter_detail_screen.dart).
+OPTIONAL_FIELDS = [
+    ("ac_name",           "विधानसभा",             "AC Name",          0, 1, 0, 0, 0),
+    ("ps_address",        "मतदान केंद्र का पता",    "Booth Address",    0, 1, 0, 0, 0),
+    ("ward_name",         "वार्ड",                "Ward",             0, 1, 0, 0, 0),
+    ("post_office",       "डाकघर",                "Post Office",      0, 1, 0, 0, 0),
+    ("panchayat",         "पंचायत",               "Panchayat",        0, 1, 0, 0, 0),
+    ("block",             "ब्लॉक",                "Block",            0, 1, 0, 0, 0),
+    ("review_flag",       "जाँच",                 "Review Flag",      0, 0, 0, 0, 0),
+    ("deleted",           "हटाया गया",            "Deleted",          0, 1, 0, 0, 0),
+]
+OPTIONAL_COLUMNS = [f[0] for f in OPTIONAL_FIELDS]
+
 # The fixed order of the voter details on the slip (app_config.slip_order = position
 # here + 1; 0 = not in the order). name_en / relative_name_en are only printed when
 # their `printable` flag is switched on; they are then joined to the Hindi line.

@@ -295,6 +295,8 @@ def slip_fields(cfg: list[dict], real: list[str], voter: dict) -> list[dict]:
 
     out = []
     for r in printable:
+        if r["column_name"] == "name_hi" and not text("name_hi"):   # same rule as SlipData
+            voter = {**voter, "name_hi": text("name_en") or "नाम उपलब्ध नहीं", "name_en": ""}
         c = r["column_name"]
         value = text(c)
         if c == "name_en" and "name_hi" in names:

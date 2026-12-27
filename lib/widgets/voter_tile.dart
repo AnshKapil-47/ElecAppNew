@@ -37,7 +37,7 @@ String? relativeLine(Voter v) {
       : v.text('relative_name_en').trim();
   if (name.isEmpty) return null;
   final rel = v.text('relation_type').trim();
-  return '${rel.isEmpty ? 'पिता/पति' : rel}: $name';
+  return '${rel.isEmpty ? unknownRelationText : rel}: $name';
 }
 
 /// The voter ID in a small rounded badge in a light tint of the theme colour.
@@ -114,8 +114,7 @@ class VoterTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final title = titleColumn == null ? '' : voter.text(titleColumn!).trim();
-    final subtitle = subtitleColumn == null ? '' : voter.text(subtitleColumn!).trim();
+    final (first: title, second: subtitle) = voter.names(titleColumn, subtitleColumn);
     final id = voter.text('voter_id').trim();
     final relative = relativeLine(voter);
     final ageGender = ageGenderText(voter);
@@ -156,15 +155,12 @@ class VoterTile extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (title.isNotEmpty)
-                            Text(title,
-                                style: const TextStyle(
-                                    fontSize: 19,
-                                    fontWeight: FontWeight.w800,
-                                    height: 1.25,
-                                    color: ink))
-                          else if (subtitle.isEmpty)
-                            const Text('(no data in this row)'),
+                          Text(title,
+                              style: const TextStyle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.25,
+                                  color: ink)),
                           if (subtitle.isNotEmpty)
                             Text(subtitle,
                                 key: const ValueKey('tile-subtitle'),

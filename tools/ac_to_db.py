@@ -13,7 +13,9 @@ Output (next to the first input, or --out FOLDER):
 
 Upload the .db in the web builder like a ward file. The builder encrypts it.
 
-Same columns as excel_to_db.py (any order, first row = headers, first sheet). MunWard is not
+Reads the Vidhan Sabha Excel (ACNO, MACNAME, PARTNO, SRNO, VID, MVNAME, EFVNAME, MRNAME, EFRNAME,
+MHOUSENO, MAGE, MSEX, MMOHALLA, Name / Address of Polling Station, Ward, Panchayat, Block ...) and
+the same columns as excel_to_db.py (any order, first row = headers, first sheet). MunWard is not
 needed: every voter gets the AC number. When there is no booth number column the part number is
 the booth number. The files are read row by row, so 8 lakh voters need little memory.
 CSV is much faster to read than Excel.
@@ -46,19 +48,33 @@ AC_LABELS = {"ward_no": ("विधानसभा सं.", "AC No")}
 
 # More header spellings than the ward Excel (added to excel_to_db.HEADER_ALIASES)
 MORE_ALIASES = {
+    "acno": ["acno"],
     "part": ["partnumber", "bhagsankhya"],
     "psno": ["pollingstationno", "psnumber", "boothnumber"],
-    "ps": ["pollingstationname", "psname", "boothname"],
+    "ps": ["nameofpollingstation", "pollingstationname", "psname", "boothname"],
     "sr": ["slnoinpart", "serialnumber", "sno", "voterserialno"],
-    "voterid": ["epicnumber", "idcardno", "voteridno"],
-    "vf": ["name", "namehi", "vname", "fmnameml", "voternamehi", "namehindi"],
-    "evf": ["nameen", "evname", "fmnameen", "voternameen", "nameenglish"],
-    "rf": ["relativenamehi", "rname", "rlnfmnmml", "fathername", "relativenamehindi"],
-    "erf": ["relativenameen", "ername", "rlnfmnmen", "relativenameenglish"],
+    "voterid": ["vid", "epicnumber", "idcardno", "voteridno"],
+    "vf": ["mvname", "name", "namehi", "vname", "fmnameml", "voternamehi", "namehindi"],
+    "evf": ["efvname", "nameen", "evname", "fmnameen", "voternameen", "nameenglish"],
+    "rf": ["mrname", "relativenamehi", "rname", "rlnfmnmml", "fathername", "relativenamehindi"],
+    "erf": ["efrname", "relativenameen", "ername", "rlnfmnmen", "relativenameenglish"],
     "rel": ["relationhi", "rlntype"],
-    "house": ["housenumber", "chouseno", "housenohi"],
-    "section": ["sectionname", "sectionnamehi"],
+    "age": ["mage"],
+    "gender": ["msex"],
+    "house": ["mhouseno", "housenumber", "chouseno", "housenohi"],
+    "section": ["mmohalla", "sectionname", "sectionnamehi"],
     "town": ["mainvillage", "maintown"],
+}
+# Extra columns (ward_schema.OPTIONAL_FIELDS): header spellings -> database column
+EXTRA_ALIASES = {
+    "ac_name": ["macname", "acname"],
+    "ps_address": ["addressofpollingstation", "pollingstationaddress"],
+    "ward_name": ["ward", "wardname"],
+    "post_office": ["postoffice"],
+    "panchayat": ["panchayat", "grampanchayat"],
+    "block": ["block"],
+    "review_flag": ["reviewflag"],
+    "deleted": ["deleted"],
 }
 RELATION = {"father": "पिता", "f": "पिता", "fthr": "पिता", "husband": "पति", "h": "पति",
             "hsbn": "पति", "mother": "माता", "m": "माता", "mthr": "माता", "other": "अन्य",
@@ -103,11 +119,13 @@ def read_voters(path):
     header = next(rows, None) or []
     norm = [X.norm_header(h) for h in header]
     idx = {}
-    for key, aliases in X.HEADER_ALIASES.items():
-        for a in aliases + MORE_ALIASES.get(key, []):
+    for key in X.HEADER_ALIASES.keys() | MORE_ALIASES.keys():
+        for a in X.HEADER_ALIASES.get(key, []) + MORE_ALIASES.get(key, []):
             if a in norm:
                 idx[key] = norm.index(a)
                 break
+    extra = {col: next(norm.index(a) for a in aliases if a in norm)
+             for col, aliases in EXTRA_ALIASES.items() if any(a in norm for a in aliases)}
     missing = [k for k in REQUIRED if k not in idx]
     if missing:
         sys.exit(f"{path.name}: missing required columns: {missing}\nHeaders found: {list(header)}")
@@ -115,6 +133,7 @@ def read_voters(path):
         if not r or all(c is None or c == "" for c in r):
             continue
         d = {k: (r[i] if i < len(r) else None) for k, i in idx.items()}
+        d["_extra"] = {col: X.clean_text(r[i] if i < len(r) else None) for col, i in extra.items()}
         rel, sex = X.clean_text(d.get("rel")), X.clean_text(d.get("gender"))
         d["rel"] = RELATION.get(rel.lower(), rel)
         d["gender"] = GENDER.get(sex.lower(), sex)
@@ -144,7 +163,7 @@ def meta_for(ac, name, version):
 
 def config_rows():
     out = []
-    for i, f in enumerate(W.FIELDS):
+    for i, f in enumerate(W.FIELDS + W.OPTIONAL_FIELDS):
         label, slip = AC_LABELS.get(f[0], (f[1], f[2]))
         out.append((f[0], label, slip, *f[3:8], i + 1,
                     W.SLIP_ORDER.index(f[0]) + 1 if f[0] in W.SLIP_ORDER else 0))
@@ -161,7 +180,9 @@ def convert(files, ac, name, version, db_path, issues_path, log=print):
             con.executescript("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;"
                               + W.VOTERS_DDL + ";" + W.CONFIG_DDL
                               + ";CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT);")
-            cols = [f[0] for f in W.FIELDS]
+            for c in W.OPTIONAL_COLUMNS:
+                con.execute(f"ALTER TABLE voters ADD COLUMN {c} TEXT")
+            cols = [f[0] for f in W.FIELDS] + W.OPTIONAL_COLUMNS
             insert = (f"INSERT INTO voters ({','.join(cols)}) "
                       f"VALUES ({','.join('?' * len(cols))})")
             with open(issues_path, "w", newline="", encoding="utf-8-sig") as f:
@@ -170,8 +191,8 @@ def convert(files, ac, name, version, db_path, issues_path, log=print):
 
                 def flush(batch):
                     issues = []
-                    rows = X.build_rows(batch, ac, issues)
-                    con.executemany(insert, [tuple(r[c] for c in cols) for r in rows])
+                    rows = X.build_rows(batch, ac, issues, relation_optional=True)
+                    con.executemany(insert, [tuple(r.get(c) for c in cols) for r in rows])
                     for r in rows:
                         for col, what in (("part_no", "part number"), ("serial_no", "serial number")):
                             if r[col] is None:
@@ -184,6 +205,8 @@ def convert(files, ac, name, version, db_path, issues_path, log=print):
                     log(f"Reading {path.name} ...")
                     batch = []
                     for d in read_voters(path):
+                        if X.to_int(d.get("acno")) not in (None, ac):
+                            sys.exit(f"{path.name}: has voters of AC {d['acno']}, but --ac is {ac}.")
                         # one part at a time: build_rows fills an unreadable village from the
                         # other voters of the same batch, which must not mix villages
                         if batch and (d["part"] != batch[-1]["part"] or len(batch) == BATCH):

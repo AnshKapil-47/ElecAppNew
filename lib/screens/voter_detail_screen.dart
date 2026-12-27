@@ -120,9 +120,8 @@ class _VoterDetailScreenState extends State<VoterDetailScreen> {
     final repo = AppScope.of(context).repository;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final title = repo.titleColumn == null ? '' : voter.text(repo.titleColumn!);
-    final subtitle =
-        repo.subtitleColumn == null ? '' : voter.text(repo.subtitleColumn!).trim();
+    final (first: title, second: subtitle) =
+        voter.names(repo.titleColumn, repo.subtitleColumn);
     // header = the voter's name and the relative's name only (Hindi + English)
     final relHi = voter.text('relative_name_hi').trim();
     final relEn = voter.text('relative_name_en').trim();
@@ -417,10 +416,23 @@ String _slash(String hi, String en) {
   return en.isEmpty || en == hi ? hi : '$hi / $en';
 }
 
+/// Labels of the optional columns (Vidhan Sabha files) when `app_config` has no
+/// row for them. Same texts as `OPTIONAL_FIELDS` in tools/ward_schema.py.
+const _extraLabels = {
+  'ac_name': 'विधानसभा',
+  'ps_address': 'मतदान केंद्र का पता',
+  'ward_name': 'वार्ड',
+  'post_office': 'डाकघर',
+  'panchayat': 'पंचायत',
+  'block': 'ब्लॉक',
+  'deleted': 'हटाया गया',
+};
+
 /// The detail screen's groups (Voter, Address, Booth). Empty values are left
 /// out, and so are fields whose `app_config` row has show_in_detail = 0.
 List<DetailGroup> detailGroups(VoterRepository repo, Voter v) {
-  String label(String column) => repo.configOf(column)?.label ?? column;
+  String label(String column) =>
+      repo.configOf(column)?.label ?? _extraLabels[column] ?? column;
   bool shown(String column) => repo.inDetail(column);
   final used = <String>{};
 
@@ -437,15 +449,17 @@ List<DetailGroup> detailGroups(VoterRepository repo, Voter v) {
   final voter = <(String, String)>[];
   used.addAll(['name_hi', 'name_en']);
   if (shown('name_hi') || shown('name_en')) {
-    final n = _both(v.text('name_hi'), v.text('name_en'));
-    if (n.isNotEmpty) voter.add((label('name_hi'), n));
+    final n = v.names();
+    voter.add((label('name_hi'), _both(n.first, n.second)));
   }
   used.addAll(['relation_type', 'relation_type_en', 'relative_name_hi', 'relative_name_en']);
   if (shown('relation_type') || shown('relative_name_hi')) {
     final rel = _slash(v.text('relation_type'), v.text('relation_type_en'));
     final who = _both(v.text('relative_name_hi'), v.text('relative_name_en'));
     final text = [rel, who].where((e) => e.isNotEmpty).join(' : ');
-    if (text.isNotEmpty) voter.add((label('relation_type'), text));
+    if (text.isNotEmpty) {
+      voter.add((rel.isEmpty ? unknownRelationText : label('relation_type'), text));
+    }
   }
   voter.addAll(plain(['age']));
   used.addAll(['gender', 'gender_en']);
@@ -453,12 +467,14 @@ List<DetailGroup> detailGroups(VoterRepository repo, Voter v) {
     final g = _slash(v.text('gender'), v.text('gender_en'));
     if (g.isNotEmpty) voter.add((label('gender'), g));
   }
-  voter.addAll(plain(['voter_id']));
+  voter.addAll(plain(['voter_id', 'deleted']));
 
-  final address = plain(
-      ['house_no', 'section', 'town', 'police_station', 'tehsil', 'district', 'pin_code']);
+  final address = plain([
+    'house_no', 'section', 'town', 'ward_name', 'panchayat', 'block', 'post_office',
+    'police_station', 'tehsil', 'district', 'pin_code', //
+  ]);
 
-  final booth = plain(['ward_no', 'part_no', 'serial_no']);
+  final booth = plain(['ac_name', 'ward_no', 'part_no', 'serial_no']);
   used.addAll(['ps_no', 'polling_station']);
   if (shown('ps_no') || shown('polling_station')) {
     final b = [v.text('ps_no').trim(), v.text('polling_station').trim()]
@@ -466,10 +482,11 @@ List<DetailGroup> detailGroups(VoterRepository repo, Voter v) {
         .join(' — ');
     if (b.isNotEmpty) booth.add((label('polling_station'), b));
   }
+  booth.addAll(plain(['ps_address']));
 
   // Columns a later file adds are still shown (never the family id, the mobile
   // number - it has its own row - or an internal id).
-  used.addAll(['id', 'family_id', repo.mobileColumn ?? 'mobile']);
+  used.addAll(['id', 'family_id', 'review_flag', repo.mobileColumn ?? 'mobile']);
   final other = plain([
     for (final c in repo.detailColumns)
       if (!used.contains(c.columnName)) c.columnName
