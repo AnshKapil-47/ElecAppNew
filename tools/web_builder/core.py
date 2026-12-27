@@ -229,10 +229,12 @@ def inspect_db(path: Path) -> dict:
         # print it twice
         out["slip_election"] = "" if name == out["slip_header"].strip() else name
         out["slip_sample"] = slip_sample_fields(c)
-        out["parts"] = c.execute("SELECT COUNT(DISTINCT part_no) FROM voters").fetchone()[0]
-        out["booths"] = c.execute("SELECT COUNT(DISTINCT ps_no) FROM voters").fetchone()[0]
-        out["families"] = c.execute(
-            "SELECT COUNT(DISTINCT family_id) FROM voters WHERE family_id IS NOT NULL").fetchone()[0]
+        # a compact (AC) file keeps these in small tables; counting through its `voters` view is slow
+        compact = str(meta.get("format") or "").startswith("compact-")
+        places, families, family = ("p", "v", "family") if compact else ("voters", "voters", "family_id")
+        out["parts"] = c.execute(f"SELECT COUNT(DISTINCT part_no) FROM {places}").fetchone()[0]
+        out["booths"] = c.execute(f"SELECT COUNT(DISTINCT ps_no) FROM {places}").fetchone()[0]
+        out["families"] = c.execute(f"SELECT COUNT(DISTINCT {family}) FROM {families}").fetchone()[0]
         declared = _num(meta.get("voter_count"))
         if declared < 1e9 and int(declared) != info["voters"]:
             out["warnings"].append(
