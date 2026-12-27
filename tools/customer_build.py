@@ -38,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import encrypt_db as E  # noqa: E402
 import ward_schema as W  # noqa: E402
 import search_keys as SK  # noqa: E402
+import compact_db as CD  # noqa: E402
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_THEME = "#3949AB"
@@ -169,8 +170,10 @@ def apply_slip_layout(db_path: Path) -> None:
         c.execute("UPDATE app_config SET printable = 0")
         for name in printable:
             c.execute("UPDATE app_config SET printable = 1 WHERE column_name = ?", (name,))
+        # a Vidhan Sabha file (ac_to_db.py) keeps its own text for the ward column ("AC No")
+        is_ac = c.execute("SELECT 1 FROM app_meta WHERE key = 'ac_no' AND value != ''").fetchone()
         for f in W.FIELDS:
-            if f[0] in printable:
+            if f[0] in printable and not (is_ac and f[0] == "ward_no"):
                 c.execute("UPDATE app_config SET slip_label = ? WHERE column_name = ?", (f[2], f[0]))
         c.commit()
     finally:
@@ -543,7 +546,18 @@ def prepare(paths: Paths, code: str, generate: bool = False) -> dict:
             patched = Path(tmp) / "data.db"
             shutil.copyfile(folder / "data.db", patched)
             apply_slip_layout(patched)
-            SK.add_search_keys(patched)        # sound-alike name keys (see search_keys.py)
+            if CD.is_compact_file(patched):
+                pass                           # made by ac_to_db.py: keys are inside already
+            elif ds["voters"] > CD.COMPACT_ABOVE:
+                # a big file in the ward format: store it in the small, fast format
+                small = Path(tmp) / "compact.db"
+                try:
+                    CD.compact(patched, small)
+                except ValueError as e:
+                    raise E.BuildError(f"Could not make the compact file: {e}") from e
+                patched = small
+            else:
+                SK.add_search_keys(patched)    # sound-alike name keys (see search_keys.py)
             info = E.encrypt_and_verify(patched, enc_path, data["mobile"], password, salt,
                                        validity["expires_at"])
         customer_json = {

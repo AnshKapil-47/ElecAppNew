@@ -4,6 +4,15 @@ One customer = one dataset = one APK, with the voter data **encrypted inside it*
 The customer and all their booth workers install the same APK and log in with the same
 mobile number and password. Everything is built on this Windows PC with one command.
 
+## Vidhan Sabha (one AC, up to 8-10 lakh voters)
+
+1. Put all Excel or CSV files of the AC in one folder (same columns as the ward Excel; `MunWard` is not needed).
+2. `py -3 tools/ac_to_db.py --ac 40 --name "अमरोहा" D:\AC40` -> `UP-VS-2027-AC-040_v1.db` and an `_issues.csv`.
+   Election name, slip header and dataset prefix are at the top of `ac_to_db.py`.
+3. Upload that `.db` in the web builder and generate the APK as usual.
+
+Use the `--version 2` option for corrected data. The phone needs free space for the APK and once more for the data.
+
 ## New PC? Start here
 
 Download the repo, double-click **`setup_builder.bat`** (installs and checks Flutter, the Android SDK,

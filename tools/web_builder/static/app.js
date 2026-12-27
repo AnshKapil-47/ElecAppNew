@@ -293,7 +293,8 @@
     panel.append(el('span', 'Valid database', 'badge ok'));
     const dl = el('dl');
     [['Dataset name', d.dataset_name || '(none)'], ['Dataset id', d.dataset_id], ['Version', String(d.dataset_version)],
-      ['Ward', d.ward_no ? 'वार्ड ' + d.ward_no : '(not set)'],
+      d.ac_no ? ['Vidhan Sabha (AC)', (d.ac_no + ' ' + (d.ac_name || '')).trim()]
+        : ['Ward', d.ward_no ? 'वार्ड ' + d.ward_no : '(not set)'],
       ['Voters', Number(d.voters).toLocaleString('en-IN')],
       ['Parts (भाग)', String(d.parts)], ['Booths', String(d.booths)],
       ['Families', Number(d.families).toLocaleString('en-IN')],

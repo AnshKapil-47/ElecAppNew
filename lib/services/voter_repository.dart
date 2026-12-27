@@ -9,6 +9,7 @@ import '../models/dataset_info.dart';
 import '../models/dataset_meta.dart';
 import '../models/voter.dart';
 import '../models/ward_schema.dart';
+import 'compact_queries.dart';
 import 'key_derivation.dart';
 import 'search_keys.dart';
 import 'mobile_numbers.dart';
@@ -72,6 +73,10 @@ class VoterRepository {
   String? _mobileColumn;
   final Map<String, bool> _idHits = {};
 
+  /// Set when the file is in the compact format (a whole Vidhan Sabha AC); it
+  /// then answers every query. Null = an ordinary ward file.
+  CompactQueries? _compact;
+
   /// Size of the SQLite page cache in KB (negative cache_size = KB).
   static const cachePageKb = 24000;
 
@@ -85,8 +90,13 @@ class VoterRepository {
   /// True when similar-sounding names are searched for this file.
   bool get fuzzyActive =>
       fuzzy &&
-      _tableColumns.contains(keyNameHi) &&
-      _tableColumns.contains(keyNameEn);
+      (_compact != null ||
+          (_tableColumns.contains(keyNameHi) &&
+              _tableColumns.contains(keyNameEn)));
+
+  /// True for a big (AC) file: the list is shown in numbered pages instead of
+  /// one endless list.
+  bool get paged => _compact != null;
 
   /// Filter key for "has a mobile number" (data or added on the device).
   static const hasMobileFilter = '__has_mobile';
@@ -250,6 +260,7 @@ class VoterRepository {
     _subtitleColumn = null;
     _familyColumn = null;
     _mobileColumn = null;
+    _compact = null;
     _idHits.clear();
     _addedDirty = true;
     if (db != null && db.isOpen) await db.close();
@@ -293,7 +304,7 @@ class VoterRepository {
   Future<void> _load(Database db) async {
     final tables = {
       for (final r in await db
-          .rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'"))
+          .rawQuery("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')"))
         '${r['name']}'
     };
     final info = tables.contains('voters')
@@ -311,6 +322,14 @@ class VoterRepository {
     }
 
     _meta = DatasetMeta(await _readMeta(db));
+    if (_meta.format.isNotEmpty) {
+      if (_meta.format != CompactQueries.format) {
+        _tableColumns = [];
+        throw DatasetFormatException('This data file (${_meta.format}) needs a '
+            'newer version of the app.');
+      }
+      _compact = await CompactQueries.open(db, _meta.values);
+    }
     _config = await _readConfig(db);
     if (_config.isEmpty) {
       _tableColumns = [];
@@ -617,6 +636,15 @@ class VoterRepository {
     _addedDirty = false;
   }
 
+  CompactSearch _compactSearch(
+          String query, String? query2, Map<String, Object?> filters) =>
+      CompactSearch(
+          query: query,
+          query2: query2 ?? '',
+          filters: filters,
+          fuzzy: fuzzy,
+          addedKeys: _addedKeys);
+
   /// One page of matches in the order the data was prepared in (part, serial);
   /// a voter ID typed in full comes first.
   ///
@@ -631,6 +659,11 @@ class VoterRepository {
     int offset = 0,
   }) async {
     await _syncAdded(filters);
+    final compact = _compact;
+    if (compact != null) {
+      return compact.search(_compactSearch(query, query2, filters),
+          limit < 1 ? 1 : limit, offset < 0 ? 0 : offset);
+    }
     final plan = await _plan(query2 ?? query);
     final w = _where(query, filters, plan, query2: query2);
     final id = plan.idPrefix;
@@ -660,6 +693,10 @@ class VoterRepository {
     Map<String, Object?> filters = const {},
   }) async {
     await _syncAdded(filters);
+    final compact = _compact;
+    if (compact != null) {
+      return compact.count(_compactSearch(query, query2, filters));
+    }
     final w =
         _where(query, filters, await _plan(query2 ?? query), query2: query2);
     return cipher.Sqflite.firstIntValue(await _open
@@ -692,6 +729,11 @@ class VoterRepository {
   }) async {
     if (!_tableColumns.contains(column)) return [];
     await _syncAdded(filters);
+    final compact = _compact;
+    if (compact != null) {
+      return _naturalOrder(await compact.options(
+          column, _compactSearch(query, query2, filters)));
+    }
     final w = _where(query, filters, await _plan(query2 ?? query),
         excludeColumn: column, query2: query2);
     final c = _q(column);
@@ -713,6 +755,10 @@ class VoterRepository {
                 ? '${r['v']} — ${r['n']}'.trim()
                 : '${r['v']}')
     ];
+    return _naturalOrder(out);
+  }
+
+  static List<FilterOption> _naturalOrder(List<FilterOption> out) {
     if (out.any((o) => o.value is String)) {
       out.sort((a, b) => naturalCompare('${a.value}', '${b.value}'));
     }
@@ -734,6 +780,8 @@ class VoterRepository {
   Future<int> familyCount(String familyId) async {
     final fam = _familyColumn;
     if (fam == null || familyId.isEmpty) return 0;
+    final compact = _compact;
+    if (compact != null) return compact.familyCount(familyId);
     return cipher.Sqflite.firstIntValue(await _open.rawQuery(
             'SELECT COUNT(*) FROM voters WHERE ${_q(fam)} = ?', [familyId])) ??
         0;
@@ -744,6 +792,11 @@ class VoterRepository {
       {int limit = 50, int offset = 0}) async {
     final fam = _familyColumn;
     if (fam == null || familyId.isEmpty) return [];
+    final compact = _compact;
+    if (compact != null) {
+      return compact.family(familyId,
+          limit: limit < 1 ? 1 : limit, offset: offset < 0 ? 0 : offset);
+    }
     final rows = await _open.rawQuery(
         'SELECT rowid AS __rid, * FROM voters WHERE ${_q(fam)} = ? '
         'ORDER BY rowid LIMIT ? OFFSET ?',
@@ -755,6 +808,8 @@ class VoterRepository {
   Future<List<Voter>> familyMembers(String familyId) async {
     final fam = _familyColumn;
     if (fam == null || familyId.isEmpty) return [];
+    final compact = _compact;
+    if (compact != null) return compact.family(familyId);
     final rows = await _open.rawQuery(
         'SELECT rowid AS __rid, * FROM voters WHERE ${_q(fam)} = ? ORDER BY rowid',
         [familyId]);

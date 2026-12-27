@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show SystemUiOverlayStyle;
+import 'package:flutter/services.dart'
+    show
+        FilteringTextInputFormatter,
+        LengthLimitingTextInputFormatter,
+        SystemUiOverlayStyle;
 
 import '../models/column_config.dart';
 import '../models/voter.dart';
@@ -50,7 +54,11 @@ class _SearchScreenState extends State<SearchScreen> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    _search = VoterSearchController(AppScope.of(context).repository)
+    final repo = AppScope.of(context).repository;
+    // A whole Vidhan Sabha AC (lakhs of voters): numbered pages of 25.
+    _search = (repo.paged
+        ? VoterSearchController(repo, pageSize: 25, paged: true)
+        : VoterSearchController(repo))
       ..useTwoBoxes()
       ..addListener(_onChanged);
     _scroll.addListener(_onScroll);
@@ -251,6 +259,90 @@ class _SearchScreenState extends State<SearchScreen> {
         _search.loadMore();
       }
     });
+  }
+
+  Future<void> _goToPage(int page) async {
+    await _search.goToPage(page);
+    if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  Future<void> _askPage() async {
+    final count = _search.pageCount;
+    if (count == null) return;
+    var text = '';
+    final page = await showDialog<int>(
+      context: context,
+      builder: (ctx) {
+        void go() => Navigator.pop(ctx, int.tryParse(text));
+        return AlertDialog(
+          title: const Text('पेज नंबर / Go to page'),
+          content: TextField(
+            key: const ValueKey('page-input'),
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(6),
+            ],
+            decoration: InputDecoration(hintText: '1 – ${formatCount(count)}'),
+            onChanged: (v) => text = v,
+            onSubmitted: (_) => go(),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(onPressed: go, child: const Text('Go')),
+          ],
+        );
+      },
+    );
+    if (page != null && mounted) await _goToPage(page - 1);
+  }
+
+  /// First / previous / "page 3 of 32,000" / next / last, under the list.
+  Widget _pager() {
+    final s = _search;
+    final count = s.pageCount;
+    final busy = s.loading || s.loadingMore;
+    Widget button(String key, String tip, IconData icon, int? page) =>
+        IconButton(
+          key: ValueKey(key),
+          tooltip: tip,
+          icon: Icon(icon),
+          onPressed: busy || page == null ? null : () => _goToPage(page),
+        );
+    final back = s.page > 0;
+    return Material(
+      elevation: 6,
+      color: Theme.of(context).colorScheme.surface,
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            button('page-first', 'First page', Icons.first_page, back ? 0 : null),
+            button('page-prev', 'Previous page', Icons.chevron_left,
+                back ? s.page - 1 : null),
+            Expanded(
+              child: TextButton(
+                key: const ValueKey('page-number'),
+                onPressed: busy || count == null ? null : _askPage,
+                child: Text(
+                  'पेज ${formatCount(s.page + 1)}'
+                  '${count == null ? '' : ' / ${formatCount(count)}'}',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            button('page-next', 'Next page', Icons.chevron_right,
+                s.hasMore ? s.page + 1 : null),
+            button('page-last', 'Last page', Icons.last_page,
+                s.hasMore && count != null ? count - 1 : null),
+          ],
+        ),
+      ),
+    );
   }
 
   void _onScroll() {
@@ -505,8 +597,12 @@ class _SearchScreenState extends State<SearchScreen> {
     final gender = _search.filters[_genderColumn];
     final voters = repo.meta.voterCount;
     final ward = repo.meta.wardNo;
+    final ac = repo.meta.acNo;
     final headline = [
-      if (ward.isNotEmpty) 'वार्ड $ward',
+      if (ac.isNotEmpty)
+        'विधानसभा $ac ${repo.meta.acName}'.trim()
+      else if (ward.isNotEmpty)
+        'वार्ड $ward',
       if (voters > 0) '${formatCount(voters)} मतदाता / Voters',
     ].join(' • ');
     final symbol = services.slipDesign.symbol;
@@ -696,7 +792,9 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
             SizedBox(
               height: 3,
-              child: _search.loading ? const LinearProgressIndicator() : null,
+              child: _search.loading || (_search.paged && _search.loadingMore)
+                  ? const LinearProgressIndicator()
+                  : null,
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 4, 16, 2),
@@ -718,6 +816,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 repo.familyColumn,
               ),
             ),
+            if (_search.paged && (_search.page > 0 || _search.hasMore)) _pager(),
           ],
         ),
       ),
@@ -812,7 +911,8 @@ class _SearchScreenState extends State<SearchScreen> {
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.only(top: 2, bottom: 16),
       itemCount:
-          s.items.length + (s.loadingMore || s.hasMore || s.capped ? 1 : 0),
+          s.items.length +
+          (!s.paged && (s.loadingMore || s.hasMore || s.capped) ? 1 : 0),
       itemBuilder: (context, i) {
         if (i >= s.items.length && s.capped) {
           return Padding(

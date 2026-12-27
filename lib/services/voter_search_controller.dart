@@ -13,6 +13,8 @@ import 'voter_repository.dart';
 ///   an older generation is thrown away, so slow old searches can never
 ///   overwrite newer ones or append to the wrong list.
 /// * Results come [pageSize] at a time; call [loadMore] near the list end.
+/// * With [paged] (a whole Vidhan Sabha AC) only ONE page is kept in memory and
+///   the user turns pages with [goToPage].
 /// * The controller is tied to the dataset that was open when it was created.
 ///   If another dataset is opened meanwhile its results are ignored.
 class VoterSearchController extends ChangeNotifier {
@@ -21,6 +23,7 @@ class VoterSearchController extends ChangeNotifier {
     this.pageSize = 50,
     this.debounce = const Duration(milliseconds: 450),
     this.maxLoaded = 10000,
+    this.paged = false,
   }) : _datasetId = repository.dataset?.id;
 
   final VoterRepository repository;
@@ -30,6 +33,9 @@ class VoterSearchController extends ChangeNotifier {
   /// Most results kept in memory (~1 KB each). Beyond this the user is asked
   /// to narrow the search instead of scrolling through lakhs of rows.
   final int maxLoaded;
+
+  /// Numbered pages instead of one growing list.
+  final bool paged;
   final String? _datasetId;
 
   String _query = '';
@@ -41,6 +47,7 @@ class VoterSearchController extends ChangeNotifier {
   bool _loading = false;
   bool _loadingMore = false;
   bool _hasMore = false;
+  int _page = 0;
   Object? _error;
 
   int _generation = 0;
@@ -74,8 +81,15 @@ class VoterSearchController extends ChangeNotifier {
   bool get loadingMore => _loadingMore;
   bool get hasMore => _hasMore;
 
+  /// The page on screen, from 0 ([paged] only).
+  int get page => _page;
+
+  /// Number of pages; null until the count query has finished.
+  int? get pageCount => _total == null ? null : (_total! + pageSize - 1) ~/ pageSize;
+
   /// More results exist but the [maxLoaded] limit was reached.
   bool get capped =>
+      !paged &&
       _items.length >= maxLoaded && (_total == null || _total! > _items.length);
   Object? get error => _error;
 
@@ -163,6 +177,7 @@ class VoterSearchController extends ChangeNotifier {
           query: query, query2: query2, filters: filters, limit: pageSize);
       if (gen != _generation || _stale) return;
       _items = page;
+      _page = 0;
       _resultsFiltered = query.trim().isNotEmpty ||
           (query2 ?? '').trim().isNotEmpty ||
           filters.isNotEmpty;
@@ -175,7 +190,9 @@ class VoterSearchController extends ChangeNotifier {
           query: query, query2: query2, filters: filters);
       if (gen != _generation || _stale) return;
       _total = total;
-      _hasMore = _items.length < total && _items.length < maxLoaded;
+      _hasMore = paged
+          ? (_page + 1) * pageSize < total
+          : _items.length < total && _items.length < maxLoaded;
       _notify();
     } catch (e) {
       if (gen != _generation || _stale) return;
@@ -187,7 +204,7 @@ class VoterSearchController extends ChangeNotifier {
 
   /// Loads the next page of the current search, if there is one.
   Future<void> loadMore() async {
-    if (_loading || _loadingMore || !_hasMore || _error != null) return;
+    if (paged || _loading || _loadingMore || !_hasMore || _error != null) return;
     final gen = _generation;
     _loadingMore = true;
     _notify();
@@ -213,6 +230,39 @@ class VoterSearchController extends ChangeNotifier {
       _error = e;
       _notify();
     }
+  }
+
+  /// Shows page [page] (from 0) of the current search instead of the one on
+  /// screen. If it fails the old page stays, so the user can just tap again.
+  Future<void> goToPage(int page) async {
+    final last = pageCount == null ? null : pageCount! - 1;
+    if (last != null && page > last) page = last;
+    if (page < 0) page = 0;
+    if (!paged || _loading || _loadingMore || page == _page) return;
+    final gen = _generation;
+    _loadingMore = true;
+    _notify();
+    try {
+      final items = await repository.search(
+        query: _query,
+        query2: _q2,
+        filters: Map<String, Object?>.of(_filters),
+        limit: pageSize,
+        offset: page * pageSize,
+      );
+      if (gen != _generation || _stale) return;
+      if (items.isNotEmpty) {
+        _items = items;
+        _page = page;
+      }
+      _hasMore = _total == null
+          ? items.length == pageSize
+          : (_page + 1) * pageSize < _total!;
+    } catch (_) {
+      if (gen != _generation || _stale) return;
+    }
+    _loadingMore = false;
+    _notify();
   }
 
   void _notify() {
