@@ -109,9 +109,6 @@ class CompactQueries {
 
   // ------------------------------------------------------------- WHERE
 
-  static List<String> _words(String text) =>
-      text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-
   static bool _ascii(String w) => w.runes.every((r) => r < 0x80);
   static bool _latin(String w) => w.runes.every((r) => r < 0x0900);
 
@@ -135,7 +132,7 @@ class CompactQueries {
   static (String, Object)? _soundTest(String w) {
     final key = keyForWord(w);
     if (key.length < minSimilarKeyLength(w)) return null;
-    return ('instr(${hasDevanagari(w) ? 'kh' : 'ke'}, ?) > 0', key);
+    return ('instr(${hasIndic(w) ? 'kh' : 'ke'}, ?) > 0', key);
   }
 
   /// Every word of [words] is in the name ([column] `name`) or the relative's
@@ -206,7 +203,7 @@ class CompactQueries {
 
   Future<_Where> _where(CompactSearch s, {String? excludeColumn}) async {
     final out = _Where();
-    _addNames(out, 'name', _words(s.query), s.fuzzy);
+    _addNames(out, 'name', searchWords(s.query), s.fuzzy);
 
     final id = s.query2.trim().toUpperCase();
     if (_idLike.hasMatch(id)) {
@@ -220,14 +217,14 @@ class CompactQueries {
       out.args.addAll([id, '$id$_maxChar']);
     } else {
       final relatives = <String>[];
-      for (final w in _words(s.query2)) {
+      for (final w in searchWords(s.query2)) {
         if (_houseLike.hasMatch(w)) {
           // house 12 = 12, 12A, 12/3 (not 112), or serial number 12
           out.clauses.add('(v.house IN (SELECT id FROM h WHERE no = ? '
               'OR no GLOB ?) OR v.serial_no = ?)');
           out.args.addAll([w, '$w[^0-9]*', int.parse(w)]);
         } else if (!_latin(w)) {
-          relatives.add(w); // a Hindi word can only be the relative's name
+          relatives.add(w); // a Hindi / Punjabi word can only be the relative's name
         } else {
           final (test, arg) = _nameTest(w);
           final sound = s.fuzzy ? _soundTest(w) : null;

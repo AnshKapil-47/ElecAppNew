@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../l10n/app_text.dart';
 import 'slip_design.dart';
 
 /// Used when customer.json has no (or an unusable) theme colour: the original
@@ -25,6 +26,7 @@ class CustomerConfig {
     this.photo1,
     this.photo1Fit = SplashFit.fill,
     this.slip = SlipDesign.empty,
+    this.language = AppLanguage.hi,
     required this.expiresAtText,
     required this.builtAtText,
   });
@@ -50,6 +52,9 @@ class CustomerConfig {
 
   /// How photo1 fills the screen.
   final SplashFit photo1Fit;
+
+  /// The mother tongue shown next to English (`language`: hi | pa; missing = hi).
+  final AppLanguage language;
 
   /// The slip design texts and image file names (all optional).
   final SlipDesign slip;
@@ -135,6 +140,7 @@ class CustomerConfig {
       photo1: photo1,
       photo1Fit: fit,
       slip: SlipDesign.fromJson(map),
+      language: AppLanguage.parse(map['language']),
       expiresAtText: expires,
       builtAtText: built,
     );

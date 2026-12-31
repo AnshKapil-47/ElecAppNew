@@ -5,6 +5,7 @@ import 'package:flutter/services.dart'
         LengthLimitingTextInputFormatter,
         SystemUiOverlayStyle;
 
+import '../l10n/app_text.dart';
 import '../models/column_config.dart';
 import '../models/voter.dart';
 import '../models/ward_schema.dart';
@@ -18,6 +19,7 @@ import '../widgets/filter_value_sheet.dart';
 import '../widgets/formatters.dart';
 import '../widgets/voter_tile.dart';
 import '../widgets/whatsapp_action.dart';
+import 'booth_results_screen.dart';
 import 'family_screen.dart';
 import 'login_screen.dart';
 import 'navigation.dart';
@@ -42,7 +44,7 @@ class _SearchScreenState extends State<SearchScreen> {
   final _detailFocus = FocusNode();
   bool _voiceAvailable = false;
   bool _listening = false;
-  VoiceLanguage _lang = VoiceLanguage.hindi;
+  VoiceLanguage _lang = VoiceLanguage.native;
   final _scroll = ScrollController();
   bool _started = false;
 
@@ -83,9 +85,9 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _toggleLang() {
-    final next = _lang == VoiceLanguage.hindi
-        ? VoiceLanguage.english
-        : VoiceLanguage.hindi;
+    final next = _lang == VoiceLanguage.english
+        ? VoiceLanguage.native
+        : VoiceLanguage.english;
     setState(() => _lang = next);
     AppScope.of(context).searchSettings.saveLanguage(next);
   }
@@ -135,7 +137,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _search.submit();
   }
 
-  /// Voice did not work on this phone (every recogniser failed): the fixes, in Hindi and English.
+  /// Voice did not work on this phone (every recogniser failed): the fixes, in both languages.
   Future<void> _voiceHelp(VoiceTarget box) async {
     final s = AppScope.of(context);
     Future<void> open(Future<bool> Function() f) async {
@@ -155,40 +157,40 @@ class _SearchScreenState extends State<SearchScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         key: const ValueKey('voice-help'),
-        title: const Text('आवाज़ खोज नहीं चली\nVoice search is not working'),
+        title: Text('${tr.voiceHelpTitle}\nVoice search is not working'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'इनमें से कोई एक करके देखें:\nTry one of these:',
-                style: TextStyle(fontWeight: FontWeight.w600),
+              Text(
+                '${tr.voiceHelpTry}\nTry one of these:',
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
-              for (final (key, icon, hi, en) in const [
+              for (final (key, icon, native, en) in [
                 (
                   'voice-fix-mic',
                   Icons.mic_none,
-                  'Google ऐप को माइक्रोफ़ोन की अनुमति दें',
+                  tr.voiceFixMic,
                   'Allow Microphone for the Google app',
                 ),
                 (
                   'voice-fix-offline',
                   Icons.download,
-                  'ऑफ़लाइन हिंदी/English आवाज़ पैक डाउनलोड करें',
-                  'Download the offline Hindi/English voice pack',
+                  tr.voiceFixOffline,
+                  'Download the offline ${tr.englishName}/English voice pack',
                 ),
                 (
                   'voice-fix-update',
                   Icons.system_update,
-                  'Google ऐप अपडेट करें',
+                  tr.voiceFixUpdate,
                   'Update the Google app',
                 ),
                 (
                   'voice-fix-keyboard',
                   Icons.keyboard_voice,
-                  'या कीबोर्ड का माइक इस्तेमाल करें',
+                  tr.voiceFixKeyboard,
                   'Or use the keyboard mic',
                 ),
               ])
@@ -200,7 +202,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     label: Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        '$hi\n$en',
+                        '$native\n$en',
                         style: const TextStyle(fontSize: 13),
                       ),
                     ),
@@ -275,7 +277,7 @@ class _SearchScreenState extends State<SearchScreen> {
       builder: (ctx) {
         void go() => Navigator.pop(ctx, int.tryParse(text));
         return AlertDialog(
-          title: const Text('पेज नंबर / Go to page'),
+          title: Text('${tr.pageNumber} / Go to page'),
           content: TextField(
             key: const ValueKey('page-input'),
             autofocus: true,
@@ -329,7 +331,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 key: const ValueKey('page-number'),
                 onPressed: busy || count == null ? null : _askPage,
                 child: Text(
-                  'पेज ${formatCount(s.page + 1)}'
+                  '${tr.page} ${formatCount(s.page + 1)}'
                   '${count == null ? '' : ' / ${formatCount(count)}'}',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
@@ -520,7 +522,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final on = _search.filters[VoterRepository.hasMobileFilter] == true;
     return SwitchListTile(
       key: const ValueKey('filter-has-mobile'),
-      title: const Text('मोबाइल / Has phone'),
+      title: Text('${tr.hasPhone} / Has phone'),
       subtitle: const Text('Only voters with a mobile number'),
       value: on,
       onChanged: (v) =>
@@ -549,8 +551,10 @@ class _SearchScreenState extends State<SearchScreen> {
 
   /// Gender is the cycling button under the search boxes, so the filter sheet skips it.
   static const _genderColumn = 'gender';
-  static const _male = 'पुरुष';
-  static const _female = 'महिला';
+
+  /// The words of the `gender` column: the build wrote them in the app's language.
+  static final _male = tr.genderMale;
+  static final _female = tr.genderFemale;
 
   int get _otherFilterCount =>
       _search.filters.keys.where((k) => k != _genderColumn).length;
@@ -600,10 +604,10 @@ class _SearchScreenState extends State<SearchScreen> {
     final ac = repo.meta.acNo;
     final headline = [
       if (ac.isNotEmpty)
-        'विधानसभा $ac ${repo.meta.acName}'.trim()
+        '${tr.assembly} $ac ${repo.meta.acName}'.trim()
       else if (ward.isNotEmpty)
-        'वार्ड $ward',
-      if (voters > 0) '${formatCount(voters)} मतदाता / Voters',
+        '${tr.ward} $ward',
+      if (voters > 0) '${formatCount(voters)} ${tr.voters} / Voters',
     ].join(' • ');
     final symbol = services.slipDesign.symbol;
 
@@ -714,7 +718,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       child: _SearchBox(
                         fieldKey: const ValueKey('search-name'),
                         controller: _text,
-                        hint: 'नाम / Name',
+                        hint: '${tr.hintName} / Name',
                         icon: Icons.person_search,
                         focusNode: _nameFocus,
                         voice: _voiceBar(VoiceTarget.name),
@@ -736,7 +740,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       child: _SearchBox(
                         fieldKey: const ValueKey('search-detail'),
                         controller: _text2,
-                        hint: 'मकान नं. / पिता का नाम / EPIC',
+                        hint: '${tr.hintDetail} / EPIC',
                         icon: Icons.home_outlined,
                         focusNode: _detailFocus,
                         voice: _voiceBar(VoiceTarget.detail),
@@ -755,14 +759,16 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                     SizedBox(
                       height: 50,
-                      child: Row(
+                      child: ListView(
+                        key: const ValueKey('filter-row'),
+                        scrollDirection: Axis.horizontal,
                         children: [
                           Padding(
                             padding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
                             child: _genderButton(gender),
                           ),
                           Padding(
-                            padding: const EdgeInsets.only(right: 12),
+                            padding: const EdgeInsets.only(right: 8),
                             child: ActionChip(
                               key: const ValueKey('open-filters'),
                               avatar: const Icon(
@@ -780,6 +786,29 @@ class _SearchScreenState extends State<SearchScreen> {
                                 ),
                               ),
                               onPressed: _openFilters,
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 14),
+                            child: ActionChip(
+                              key: const ValueKey('booth-results'),
+                              avatar: const Icon(
+                                Icons.how_to_vote_outlined,
+                                size: 18,
+                                color: Colors.black,
+                              ),
+                              label: Text(
+                                '${tr.boothResults} / Booth results',
+                                style: const TextStyle(
+                                  color: Colors.black,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const BoothResultsScreen(),
+                                ),
+                              ),
                             ),
                           ),
                         ],
@@ -823,7 +852,7 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  /// The "हिं / EN" toggle and the mic of a box; null when this phone has no voice input.
+  /// The "हिं / EN" (or "ਪੰ / EN") toggle and the mic of a box; null when this phone has no voice input.
   _VoiceBar? _voiceBar(VoiceTarget box) => !_voiceAvailable
       ? null
       : _VoiceBar(
@@ -836,11 +865,11 @@ class _SearchScreenState extends State<SearchScreen> {
 
   /// ONE button that cycles All -> Male -> Female -> All on every tap (the `gender` filter).
   Widget _genderButton(Object? gender) {
-    final (icon, label) = switch (gender) {
-      _male => (Icons.male, 'पुरुष / Male'),
-      _female => (Icons.female, 'महिला / Female'),
-      _ => (Icons.people_alt_outlined, 'सभी / All'),
-    };
+    final (icon, label) = gender == _male
+        ? (Icons.male, '$_male / Male')
+        : gender == _female
+            ? (Icons.female, '$_female / Female')
+            : (Icons.people_alt_outlined, '${tr.genderAll} / All');
     return ActionChip(
       key: const ValueKey('gender-button'),
       avatar: Icon(icon, size: 20, color: Colors.black),
@@ -848,11 +877,11 @@ class _SearchScreenState extends State<SearchScreen> {
           style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w700)),
       onPressed: () => _search.setFilter(
         _genderColumn,
-        switch (gender) {
-          _male => _female,
-          _female => null,
-          _ => _male,
-        },
+        gender == _male
+            ? _female
+            : gender == _female
+                ? null
+                : _male,
       ),
     );
   }
@@ -863,7 +892,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (n == null) {
       return _search.items.isEmpty && !_search.loading ? '' : 'Counting…';
     }
-    return '${formatCount(n)} मतदाता मिले / ${n == 1 ? 'voter' : 'voters'} found';
+    return '${formatCount(n)} ${tr.votersFound} / ${n == 1 ? 'voter' : 'voters'} found';
   }
 
   Widget _body(

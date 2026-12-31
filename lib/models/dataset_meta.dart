@@ -33,4 +33,7 @@ class DatasetMeta {
   /// Optional: the greeting typed into a new WhatsApp chat before the slip
   /// image follows (empty = the app's default).
   String get whatsappGreeting => (values['whatsapp_greeting'] ?? '').trim();
+
+  /// The same for slips in English (`whatsapp_greeting_en`, optional).
+  String get whatsappGreetingEn => (values['whatsapp_greeting_en'] ?? '').trim();
 }

@@ -39,6 +39,7 @@ import encrypt_db as E  # noqa: E402
 import ward_schema as W  # noqa: E402
 import search_keys as SK  # noqa: E402
 import compact_db as CD  # noqa: E402
+import languages as LG  # noqa: E402
 
 DEFAULT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_THEME = "#3949AB"
@@ -55,12 +56,14 @@ SLIP_SYMBOL_MAX_PX = 600
 SLIP_SYMBOL_MAX_BYTES = 150 * 1024
 SLIP_TEXT_KEYS = {"slip_party": 120, "slip_election": 160, "slip_leader_name": 80,
                   "slip_vote_time": 160, "slip_title": 60, "slip_footer": 160}
+# the same texts for the English slip, all optional: an empty one falls back to the text above
+SLIP_TEXT_KEYS.update({f"{k}_en": limit for k, limit in list(SLIP_TEXT_KEYS.items())})
 SLIP_IMAGE_KEYS = ("slip_leader_photo", "slip_symbol")
 CUSTOMER_JSON_KEYS = {"salt", "display_name", "dataset_id", "dataset_version",
                       "dataset_name", "theme_color", "photo1", "photo1_fit", "photo2",
                       "slip_party", "slip_election", "slip_leader_name", "slip_vote_time",
                       "slip_title", "slip_footer", "slip_leader_photo", "slip_symbol",
-                      "slip_default_style", "expires_at", "built_at"}
+                      "slip_default_style", "expires_at", "built_at", "language"} | set(SLIP_TEXT_KEYS)
 CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$")
 
 # launcher icon sizes (px): legacy square icon, adaptive foreground (108 dp)
@@ -180,6 +183,41 @@ def apply_slip_layout(db_path: Path) -> None:
         c.close()
 
 
+def write_rows_id(db_path: Path) -> None:
+    """app_meta `rows_id`: a fingerprint of which voter has which row number. The app keeps the
+    "Voted" marks by row number and matches them again by voter ID when this text changes; two
+    phones can only combine their reports when it is the same."""
+    import sqlite3
+    c = sqlite3.connect(db_path)
+    try:
+        h = hashlib.sha256()
+        sql = ("SELECT v.id, v.voter_id, p.part_no, v.serial_no FROM v JOIN p ON p.id = v.place "
+               "ORDER BY v.id") if CD.is_compact(c) else \
+            "SELECT id, voter_id, part_no, serial_no FROM voters ORDER BY id"
+        for row in c.execute(sql):
+            h.update("|".join("" if x is None else str(x) for x in row).encode("utf-8") + b"\n")
+        c.execute("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('rows_id', ?)",
+                  (h.hexdigest()[:32],))
+        c.commit()
+    finally:
+        c.close()
+
+
+def app_language(data: dict, db: Path) -> tuple[str, str]:
+    """The mother tongue of the app from customer_input.json (missing = Hindi, as before), and a
+    warning when the names in the data are in another language."""
+    import sqlite3
+    try:
+        lang = LG.language_of(data.get("language"))
+    except ValueError as e:
+        raise E.BuildError(str(e)) from e
+    c = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+    try:
+        return lang, LG.mismatch_text(lang, LG.detect_language(c))
+    finally:
+        c.close()
+
+
 def slip_texts(data: dict) -> dict:
     """The slip design texts from customer_input.json: trimmed, length-checked, empty ones left out."""
     out = {}
@@ -187,7 +225,7 @@ def slip_texts(data: dict) -> dict:
         raw = data.get(key)
         if raw is None:
             continue
-        text = " ".join(str(raw).replace("\r", "\n").split("\n")).strip() if key != "slip_vote_time" \
+        text = " ".join(str(raw).replace("\r", "\n").split("\n")).strip() if not key.startswith("slip_vote_time") \
             else "\n".join(line.strip() for line in str(raw).replace("\r", "").split("\n") if line.strip())
         if len(text) > limit:
             raise E.BuildError(f"{key} is too long ({len(text)} characters, max {limit})")
@@ -499,6 +537,7 @@ def prepare(paths: Paths, code: str, generate: bool = False) -> dict:
     label = check_app_label(data.get("app_label"))
     ds = E.validate_plain_db(folder / "data.db")
     validity = resolve_validity(data)
+    lang, lang_warning = app_language(data, folder / "data.db")
 
     # ---- password: given > reused from credentials.txt > generated
     creds = read_credentials(folder)
@@ -549,6 +588,7 @@ def prepare(paths: Paths, code: str, generate: bool = False) -> dict:
             patched = Path(tmp) / "data.db"
             shutil.copyfile(folder / "data.db", patched)
             apply_slip_layout(patched)
+            LG.apply_language(patched, lang)
             if CD.is_compact_file(patched):
                 pass                           # made by ac_to_db.py: keys are inside already
             elif ds["voters"] > CD.COMPACT_ABOVE:
@@ -561,6 +601,7 @@ def prepare(paths: Paths, code: str, generate: bool = False) -> dict:
                 patched = small
             else:
                 SK.add_search_keys(patched)    # sound-alike name keys (see search_keys.py)
+            write_rows_id(patched)
             CD.strip_indexes(patched)          # the phone makes them again at the first login
             info = E.encrypt_and_verify(patched, enc_path, data["mobile"], password, salt,
                                        validity["expires_at"])
@@ -569,6 +610,7 @@ def prepare(paths: Paths, code: str, generate: bool = False) -> dict:
             "dataset_id": ds["dataset_id"], "dataset_version": ds["dataset_version"],
             "dataset_name": ds["dataset_name"], "theme_color": theme,
             "expires_at": validity["expires_at"], "built_at": validity["built_at"],
+            "language": lang,
         }
         if logo_bytes is not None:
             logo_name = f"photo2.{logo_ext}"
@@ -604,6 +646,8 @@ def prepare(paths: Paths, code: str, generate: bool = False) -> dict:
     return {
         "customer_code": code, "display_name": data["display_name"],
         "mobile": data["mobile"], "app_label": label, "theme_color": theme,
+        "language": lang, "language_name": "English + " + LG.LANGUAGES[lang],
+        "language_warning": lang_warning,
         "logo": logo_info, "icon": icon_note,
         "photo2_file": f"photo2.{logo_ext}" if logo_bytes is not None else "",
         "photo1": p1_info, "photo1_fit": fit if p1_bytes is not None else "",

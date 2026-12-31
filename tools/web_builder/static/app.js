@@ -7,6 +7,11 @@
   const $ = (id) => document.getElementById(id);
   const PRESETS = [['Saffron', '#FF9933'], ['Green', '#2E7D32'], ['Blue', '#1E88E5'], ['Red', '#D32F2F'], ['Purple', '#7B1FA2']];
 
+  // the texts of the slip design (mother tongue) and their optional English versions
+  const SLIP_TEXTS = ['slip_party', 'slip_election', 'slip_leader_name', 'slip_vote_time', 'slip_title', 'slip_footer'];
+  const SLIP_IDS = SLIP_TEXTS.concat(SLIP_TEXTS.map((k) => k + '_en'));
+  const LANG = { hi: ['Hindi', 'हिन्दी'], pa: ['Punjabi', 'ਪੰਜਾਬੀ'] };
+
   const st = {
     session: null,
     dbOk: false,          // a valid .db is uploaded
@@ -18,10 +23,12 @@
     slipImgs: { slip_leader: null, slip_symbol: null },   // ImageBitmaps for the preview
     slipOk: { slip_leader: false, slip_symbol: false },
     slipTimer: null,
-    slipSample: [],
+    slipSamples: {},      // the first voter's slip lines: {hi: [...], pa: [...], en: [...]}
     formOk: false,
-    exists: false,
-    canKeep: false,
+    loginChange: false,   // existing customer, but another password or mobile number
+    datasetChange: false, // existing customer, but the uploaded file is another dataset
+    lossKey: '',          // what the "workers will lose ..." box was shown for (customer + reasons)
+    keepDeclined: new Set(),   // customers whose "keep the password" box was unticked by hand
     building: false,
     systemOk: false,      // this PC has Flutter, Android SDK, Java, the keystore ...
     validateTimer: null,
@@ -74,7 +81,9 @@
   }
 
   function currentFields() {
-    return {
+    const slip = {};
+    SLIP_IDS.forEach((k) => { slip[k] = k.startsWith('slip_vote_time') ? $(k).value : $(k).value.trim(); });
+    return Object.assign(slip, {
       code: $('code').value.trim(),
       display_name: $('display_name').value.trim(),
       app_label: $('app_label').value.trim(),
@@ -83,16 +92,29 @@
       keep_password: $('keep_password').checked && !$('keep_row').classList.contains('hidden'),
       theme_color: $('theme_hex').value.trim(),
       photo1_fit: fitValue(),
-      slip_party: $('slip_party').value.trim(),
-      slip_election: $('slip_election').value.trim(),
-      slip_leader_name: $('slip_leader_name').value.trim(),
-      slip_vote_time: $('slip_vote_time').value,
-      slip_title: $('slip_title').value.trim(),
-      slip_footer: $('slip_footer').value.trim(),
+      language: langValue(),
       slip_default_style: styleValue(),
+      confirm_login_change: st.loginChange && $('confirm_loss').checked,
+      confirm_dataset_change: st.datasetChange && $('confirm_loss').checked,
+      dataset_id: st.dbInfo ? st.dbInfo.dataset_id : '',
       validity: $('validity').value,
       valid_until: $('valid_until').value,
-    };
+    });
+  }
+
+  function langValue() { return document.querySelector('input[name="language"]:checked').value; }
+
+  // The language changed (chosen by hand or by the uploaded data): names, warning, preview.
+  function onLanguage() {
+    const lang = langValue(), found = st.dbInfo && st.dbInfo.language;
+    $('mt_name').textContent = LANG[lang][0];
+    $('mt_seg').textContent = LANG[lang][1];
+    const text = found && found !== lang
+      ? 'Warning: the names in this .db file are in ' + LANG[found][0] + ', but you chose English + ' + LANG[lang][0] + '. The app would show ' + LANG[lang][0] + ' menus with ' + LANG[found][0] + ' names. Choose English + ' + LANG[found][0] + ' unless you really want this.'
+      : '';
+    setMsg('m_language', text, 'warn'); setMsg('m_language2', text, 'warn');
+    $('m_language').classList.add('big'); $('m_language2').classList.add('big');
+    scheduleSlip();
   }
 
   function styleValue() {
@@ -130,6 +152,7 @@
     }
     if (!st.dbOk) { setMsg('m_db', REQUIRED_MSG, 'bad'); $('db').classList.add('invalid'); missing.push($('db')); }
     if (!st.photo2Ok) { setMsg('m_photo2', REQUIRED_MSG, 'bad'); $('photo2').classList.add('invalid'); missing.push($('photo2')); }
+    if (lossOpen()) { setMsg('m_confirm_loss', REQUIRED_MSG, 'bad'); missing.push($('confirm_loss')); }
     if (st.dbOk && !$('confirm').checked) { setMsg('m_confirm', REQUIRED_MSG, 'bad'); missing.push($('confirm')); }
     if (!missing.length && !st.formOk) {
       const bad = document.querySelector('#form input.invalid, #form select.invalid, #form .msg.bad:not(:empty)');
@@ -160,7 +183,8 @@
     const e = r.data.errors || {}, w = r.data.warnings || {};
     // Show errors only for fields the user has typed in (an empty form is not "wrong" yet).
     const touched = (id) => $(id).dataset.touched === '1';
-    ['slip_party', 'slip_election', 'slip_leader_name', 'slip_vote_time', 'slip_title', 'slip_footer'].forEach((k) => {
+    SLIP_IDS.forEach((k) => {
+      if (e[k] && k.endsWith('_en')) $('slip_english').open = true;
       setMsg('m_' + k, e[k] || '', 'bad');
       $(k).classList.toggle('invalid', !!e[k]);
     });
@@ -179,20 +203,45 @@
       $(inputId).classList.toggle('invalid', !!msg && touched(inputId));
     });
     st.formOk = Object.keys(e).length === 0 && f.display_name !== '';
+    showExisting(f, r.data);
     refreshButtons();
-    checkExists(f);
   }
 
-  async function checkExists(f) {
-    if (!f.code) { st.exists = false; st.canKeep = false; return; }
-    const q = '/api/exists?code=' + encodeURIComponent(f.code) + '&mobile=' + encodeURIComponent(f.mobile);
-    const r = await api(q);
-    st.exists = !!r.data.exists;
-    st.canKeep = !!r.data.can_keep_password;
-    $('exists_note').classList.toggle('hidden', !st.exists);
-    $('keep_row').classList.toggle('hidden', !(st.exists && st.canKeep));
-    if (!(st.exists && st.canKeep)) $('keep_password').checked = false;
+  // The customer may be there already: keep its password, or warn what a new login costs.
+  function showExisting(f, d) {
+    const now = currentFields();
+    if (['code', 'mobile', 'password', 'keep_password', 'dataset_id'].some((k) => now[k] !== f[k])) return;   // typed on: a new check follows
+    const code = f.code.toUpperCase();
+    $('exists_note').classList.toggle('hidden', !d.exists);
+    $('keep_row').classList.toggle('hidden', !d.can_keep_password);
+    if (!d.can_keep_password && $('keep_password').checked) {
+      $('keep_password').checked = false;      // another mobile number: a new password is needed
+      newPassword();
+    } else if (d.can_keep_password && !$('keep_password').checked && !st.keepDeclined.has(code)) {
+      $('keep_password').checked = true;
+      onKeepChange();
+      return;                                  // checked again with the box ticked
+    }
+    showLoss(d, f);
   }
+
+  // The red box: the login and / or the dataset changes. A new reason needs a new tick.
+  function showLoss(d, f) {
+    st.loginChange = !!d.login_change;
+    st.datasetChange = !!d.dataset_change;
+    const on = st.loginChange || st.datasetChange;
+    const key = on ? JSON.stringify([f.code.toUpperCase(), st.loginChange, st.datasetChange && f.dataset_id]) : '';
+    if (st.lossKey !== key) { $('confirm_loss').checked = false; setMsg('m_confirm_loss', ''); }
+    st.lossKey = key;
+    $('loss_login').classList.toggle('hidden', !st.loginChange);
+    $('loss_dataset').textContent = !st.datasetChange ? ''
+      : 'The uploaded file is another dataset (' + f.dataset_id + ') than this customer has now ('
+        + (d.current_dataset_id || 'unknown') + '). To keep them, upload a file of the same dataset, or use another customer code.';
+    $('login_loss').classList.toggle('hidden', !on);
+  }
+
+  // a loss that is not confirmed yet
+  function lossOpen() { return (st.loginChange || st.datasetChange) && !$('confirm_loss').checked; }
 
   function clearReq(id) { if ($(id).textContent === REQUIRED_MSG) setMsg(id, ''); }
 
@@ -201,18 +250,21 @@
     const haveLogin = f.keep_password || f.password.length > 0;
     $('confirm').disabled = !st.dbOk || st.building;
     if (!st.dbOk) $('confirm').checked = false;
-    const ready = st.systemOk && st.dbOk && st.photo2Ok && $('confirm').checked && st.formOk && haveLogin && !st.building;
+    const ready = st.systemOk && st.dbOk && st.photo2Ok && $('confirm').checked && st.formOk && haveLogin && !st.building
+      && !lossOpen();
     // Generate stays clickable so it can point at what is missing; only a running build
     // or a failed system check switch it off.
     $('go').disabled = st.building || !st.systemOk;
     $('go_hint').textContent = st.building ? 'A build is running…'
       : !st.systemOk ? 'This PC is not ready: see the System check at the top.'
       : ready ? 'Ready.'
+      : lossOpen() ? 'Workers would lose their marks and numbers: read the red warning in section 2.'
       : 'Fill in the red fields (*), then press Generate.';
     // required-field messages go away once the field is fine
     if (st.dbOk) { clearReq('m_db'); $('db').classList.remove('invalid'); }
     if (st.photo2Ok) { clearReq('m_photo2'); $('photo2').classList.remove('invalid'); }
     if ($('confirm').checked) clearReq('m_confirm');
+    if ($('confirm_loss').checked) clearReq('m_confirm_loss');
     document.querySelectorAll('#form input, #form button').forEach((el) => {
       if (el.id === 'go' || el.id === 'confirm') return;
       el.disabled = st.building;
@@ -247,6 +299,7 @@
     const file = $('db').files[0];
     if (!file) return;
     st.dbOk = false; st.dbInfo = null;
+    onLanguage();
     $('confirm').checked = false;
     const panel = $('check');
     panel.className = 'check_panel';
@@ -264,7 +317,7 @@
       $('db_progress').classList.add('hidden');
       renderCheck(0, { ok: false, error: String(err.message || err) });
     }
-    refreshButtons();
+    scheduleValidate();      // another dataset than this customer has now?
   }
 
   function el(tag, text, cls) {
@@ -296,6 +349,7 @@
       d.ac_no ? ['Vidhan Sabha (AC)', (d.ac_no + ' ' + (d.ac_name || '')).trim()]
         : ['Ward', d.ward_no ? 'वार्ड ' + d.ward_no : '(not set)'],
       ['Voters', Number(d.voters).toLocaleString('en-IN')],
+      ['Names are in', d.language ? 'English + ' + LANG[d.language][0] : '(cannot tell)'],
       ['Parts (भाग)', String(d.parts)], ['Booths', String(d.booths)],
       ['Families', Number(d.families).toLocaleString('en-IN')],
       ['File size', d.size_mb + ' MB']].forEach(([k, v]) => {
@@ -320,8 +374,9 @@
     // prefill the slip design from the data (only fields the person has not edited)
     const pre = { slip_party: d.slip_party, slip_election: d.slip_election, slip_footer: d.slip_footer };
     Object.keys(pre).forEach((k) => { if (!st.slipTouched[k]) $(k).value = pre[k] || ''; });
-    st.slipSample = d.slip_sample || [];
-    scheduleSlip();
+    st.slipSamples = d.slip_samples || {};
+    if (d.language) document.querySelector('input[name="language"][value="' + d.language + '"]').checked = true;
+    onLanguage();
     scheduleValidate();
   }
 
@@ -405,10 +460,17 @@
 
   function slipData() {
     const f = currentFields();
+    const english = document.querySelector('input[name="slip_lang"]:checked').value === 'en';
+    const lang = english ? 'en' : f.language;
+    // same rules as SlipDesign (slip_design.dart): an empty English text = the normal one
+    const text = (k) => (english && f[k + '_en'].trim()) || f[k];
+    const title = text('slip_title');
     return {
-      party: f.slip_party, election: f.slip_election, leaderName: f.slip_leader_name,
-      voteTime: f.slip_vote_time, title: f.slip_title, footer: f.slip_footer,
-      fields: st.slipSample,
+      lang,
+      party: text('slip_party'), election: text('slip_election'), leaderName: text('slip_leader_name'),
+      voteTime: text('slip_vote_time'), footer: text('slip_footer'),
+      title: !title || title === 'Voter Slip' ? window.SlipPreview.texts[lang].title : title,
+      fields: st.slipSamples[lang] || [],
       style: styleValue(),
       leader: st.slipImgs.slip_leader, symbol: st.slipImgs.slip_symbol,
     };
@@ -495,6 +557,13 @@
       });
       return;
     }
+    if (r.data.login_change || r.data.dataset_change) {      // the page had not noticed yet (for example a very quick click)
+      st.building = false;
+      showLoss(r.data, f);
+      refreshButtons();
+      checkRequiredBeforeBuild();
+      return;
+    }
     if (!r.data.ok) {
       st.building = false; refreshButtons();
       showFailure(r.data.error || 'The build could not start.', []);
@@ -551,7 +620,7 @@
     else { showFailure(s.error || 'The build failed.', s.log || [], s.fix || ''); }
     // the uploaded files were consumed by the build: a new build needs a new upload
     st.dbOk = false; $('confirm').checked = false;
-    refreshButtons();
+    scheduleValidate();     // the saved login may be a new one now
   }
 
   function showFailure(text, log, fix) {
@@ -571,6 +640,8 @@
     [['Customer', d.display_name + '  (' + d.customer_code + ')'], ['App label', d.app_label],
       ['Dataset', (d.dataset_name || d.dataset_id) + '  [' + d.dataset_id + ', v' + d.dataset_version + ']'],
       ['Voters', Number(d.voters).toLocaleString('en-IN')],
+      ['App language', d.language_name || 'English + Hindi'],
+      ...(d.language_warning ? [['Warning', d.language_warning]] : []),
       ['Valid till', (d.valid_till || '?') + '  (23:59:59 IST)'], ['APK', d.apk_name + '  (' + d.apk_size_mb + ' MB)'],
       ...(d.apk32_name ? [['APK (32-bit, old phones)', d.apk32_name + '  (' + d.apk32_size_mb + ' MB)']] : []),
       ['Version', 'v' + d.build_number + '  (app 1.0.' + d.build_number + ', Android code ' + (d.version_code || '?') + ')']].forEach(([k, v]) => { info.append(el('dt', k), el('dd', v)); });
@@ -629,7 +700,12 @@
     $('display_name').addEventListener('input', () => { updateLook(); if (!st.codeTouched) $('code').value = suggestCode(); });
     $('app_label').addEventListener('input', () => { if (!st.codeTouched && !/[A-Za-z0-9]/.test($('display_name').value)) $('code').value = suggestCode(); });
     $('code').addEventListener('input', () => { st.codeTouched = $('code').value !== ''; });
-    $('keep_password').addEventListener('change', onKeepChange);
+    $('keep_password').addEventListener('change', () => {
+      const code = $('code').value.trim().toUpperCase();
+      if ($('keep_password').checked) st.keepDeclined.delete(code); else st.keepDeclined.add(code);
+      onKeepChange();
+    });
+    $('confirm_loss').addEventListener('change', refreshButtons);
     $('toggle_pw').addEventListener('click', () => {
       const p = $('password'); const show = p.type === 'password';
       p.type = show ? 'text' : 'password'; $('toggle_pw').textContent = show ? 'Hide' : 'Show';
@@ -646,7 +722,7 @@
     $('photo2').addEventListener('change', () => onPhoto('photo2'));
     $('p1_remove').addEventListener('click', removePhoto1);
     document.querySelectorAll('input[name="photo1_fit"]').forEach((r) => r.addEventListener('change', updateLook));
-    ['slip_party', 'slip_election', 'slip_leader_name', 'slip_vote_time', 'slip_title', 'slip_footer'].forEach((id) => {
+    SLIP_IDS.forEach((id) => {
       $(id).addEventListener('input', () => { st.slipTouched[id] = true; scheduleSlip(); scheduleValidate(); });
     });
     $('slip_leader').addEventListener('change', () => onSlipImage('slip_leader'));
@@ -660,6 +736,8 @@
     });
     $('valid_until').min = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10); // today in IST
     $('valid_until').addEventListener('input', () => { $('validity').dataset.touched = '1'; scheduleValidate(); });
+    document.querySelectorAll('input[name="language"]').forEach((r) => r.addEventListener('change', () => { onLanguage(); scheduleValidate(); }));
+    document.querySelectorAll('input[name="slip_lang"]').forEach((r) => r.addEventListener('change', scheduleSlip));
     $('slip_dark').addEventListener('change', scheduleSlip);
     document.querySelectorAll('input[name="slip_style"]').forEach((r) => r.addEventListener('change', () => { scheduleSlip(); scheduleValidate(); }));
     document.querySelectorAll('input[name="slip_zoom"]').forEach((r) => r.addEventListener('change', updateZoom));

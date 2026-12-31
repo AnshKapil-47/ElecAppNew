@@ -56,7 +56,60 @@ Future<String> numbersSaltHex(String datasetId) async {
   return hexEncode(h.bytes.sublist(0, 16));
 }
 
-/// Where numbers added on the device live. Encrypted, separate from the
+/// A "Voted" mark as it is stored. [rowId] is the voter's row in the current data (null: this
+/// voter is not in it any more); the rest finds the voter again in a later data version.
+class VotedMark {
+  const VotedMark(
+      {required this.rowId,
+      required this.voterId,
+      required this.part,
+      required this.serial,
+      required this.name,
+      required this.markedAt});
+  final int? rowId;
+  final String voterId;
+  final String part;
+  final String serial;
+  final String name;
+
+  /// Milliseconds since 1970.
+  final int markedAt;
+
+  VotedMark withRow(int? row) => VotedMark(
+      rowId: row,
+      voterId: voterId,
+      part: part,
+      serial: serial,
+      name: name,
+      markedAt: markedAt);
+}
+
+/// The marks of another phone, added from its report.
+class PhoneReport {
+  const PhoneReport(
+      {required this.phoneId,
+      required this.name,
+      required this.createdAt,
+      required this.dataId,
+      required this.count,
+      required this.marks});
+  final String phoneId;
+
+  /// The worker's name.
+  final String name;
+
+  /// When the worker made the report (ms since 1970).
+  final int createdAt;
+
+  /// Fingerprint of the data the row numbers belong to.
+  final String dataId;
+  final int count;
+
+  /// The packed row numbers (see vote_report.dart).
+  final Uint8List marks;
+}
+
+/// Where numbers added on the device, the "Voted" marks and other phones' reports live. Encrypted, separate from the
 /// read-only voter data. Opened after login, closed on logout.
 abstract class NumberStore {
   bool get isOpen;
@@ -70,7 +123,7 @@ abstract class NumberStore {
   /// customer's APK was installed over this one). Needs no key.
   Future<void> wipeIfOtherDataset(String datasetId);
 
-  /// Erases everything (numbers and WhatsApp markers): the validity ran out.
+  /// Erases everything (numbers, WhatsApp markers, "Voted" marks, reports): the validity ran out.
   Future<void> deleteAll();
 
   Future<String?> get(String voterKey);
@@ -83,6 +136,25 @@ abstract class NumberStore {
   /// (so the "Send slip image" shortcut, which needs an existing chat, shows).
   Future<void> markChatOpened(String mobile);
   Future<bool> chatOpened(String mobile);
+
+  /// Small texts kept with the marks (data fingerprint, worker name, phone id ...).
+  Future<String?> getInfo(String key);
+  Future<void> setInfo(String key, String value);
+
+  /// Rows marked as voted in the current data.
+  Future<Set<int>> votedRows();
+
+  /// Every mark, also those without a row.
+  Future<List<VotedMark>> votedMarks();
+  Future<void> addVoted(List<VotedMark> marks);
+  Future<void> removeVoted(Iterable<int> rowIds);
+
+  /// Replaces all marks and saves [info] (key, value) in the same step.
+  Future<void> replaceVoted(List<VotedMark> marks, (String, String) info);
+
+  Future<List<PhoneReport>> reports();
+  Future<void> putReport(PhoneReport report);
+  Future<void> removeReport(String phoneId);
 }
 
 class MemoryNumberStore implements NumberStore {
@@ -94,7 +166,7 @@ class MemoryNumberStore implements NumberStore {
   bool get isOpen => _open;
   @override
   Future<void> open({required Uint8List key, required String datasetId}) async {
-    if (this.datasetId != null && this.datasetId != datasetId) values.clear();
+    if (this.datasetId != null && this.datasetId != datasetId) await deleteAll();
     this.datasetId = datasetId;
     _open = true;
   }
@@ -105,6 +177,9 @@ class MemoryNumberStore implements NumberStore {
   Future<void> deleteAll() async {
     values.clear();
     chats.clear();
+    info.clear();
+    marks.clear();
+    phoneReports.clear();
     datasetId = null;
     _open = false;
   }
@@ -112,8 +187,7 @@ class MemoryNumberStore implements NumberStore {
   @override
   Future<void> wipeIfOtherDataset(String datasetId) async {
     if (this.datasetId != null && this.datasetId != datasetId) {
-      values.clear();
-      this.datasetId = null;
+      await deleteAll();
     }
   }
 
@@ -137,6 +211,51 @@ class MemoryNumberStore implements NumberStore {
   Future<void> markChatOpened(String mobile) async => chats.add(mobile);
   @override
   Future<bool> chatOpened(String mobile) async => chats.contains(mobile);
+
+  final Map<String, String> info = {};
+  List<VotedMark> marks = [];
+  final Map<String, PhoneReport> phoneReports = {};
+
+  @override
+  Future<String?> getInfo(String key) async => info[key];
+  @override
+  Future<void> setInfo(String key, String value) async => info[key] = value;
+  @override
+  Future<Set<int>> votedRows() async => {for (final m in marks) ?m.rowId};
+  @override
+  Future<List<VotedMark>> votedMarks() async => List.of(marks);
+  @override
+  Future<void> addVoted(List<VotedMark> marks) async {
+    final rows = {for (final m in marks) m.rowId};
+    this.marks = [
+      for (final m in this.marks)
+        if (!rows.contains(m.rowId)) m,
+      ...marks
+    ];
+  }
+
+  @override
+  Future<void> removeVoted(Iterable<int> rowIds) async {
+    final rows = rowIds.toSet();
+    marks = [
+      for (final m in marks)
+        if (!rows.contains(m.rowId)) m
+    ];
+  }
+
+  @override
+  Future<void> replaceVoted(List<VotedMark> marks, (String, String) info) async {
+    this.marks = List.of(marks);
+    this.info[info.$1] = info.$2;
+  }
+
+  @override
+  Future<List<PhoneReport>> reports() async => phoneReports.values.toList();
+  @override
+  Future<void> putReport(PhoneReport report) async =>
+      phoneReports[report.phoneId] = report;
+  @override
+  Future<void> removeReport(String phoneId) async => phoneReports.remove(phoneId);
 }
 
 typedef NumberDbOpener = Future<Database> Function(String path,
@@ -206,16 +325,30 @@ class SqlNumberStore implements NumberStore {
     }
   }
 
+  /// The open store; null = [key] does not unlock the file, or it belongs to another dataset.
+  /// Any other problem (phone full ...) is thrown: the file must not be erased for that.
   Future<Database?> _tryOpen(Uint8List key, String datasetId) async {
     Database? db;
     try {
       db = await _opener(_path, password: sqlCipherKeyText(key));
+      await db.rawQuery('SELECT count(*) FROM sqlite_master'); // proves the key
+    } on DatabaseException {
+      await db?.close();
+      return null;
+    }
+    try {
       await db.execute('CREATE TABLE IF NOT EXISTS numbers ('
           'voter_key TEXT PRIMARY KEY, mobile TEXT NOT NULL)');
       await db.execute(
           'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)');
       await db.execute(
           'CREATE TABLE IF NOT EXISTS chats (mobile TEXT PRIMARY KEY)');
+      await db.execute('CREATE TABLE IF NOT EXISTS voted ('
+          'id INTEGER PRIMARY KEY, row_id INTEGER UNIQUE, voter_id TEXT, part_no TEXT, '
+          'serial_no TEXT, name TEXT, marked_at INTEGER)');
+      await db.execute('CREATE TABLE IF NOT EXISTS reports ('
+          'phone_id TEXT PRIMARY KEY, name TEXT, created_at INTEGER, data_id TEXT, '
+          'count INTEGER, marks BLOB)');
       final rows =
           await db.rawQuery("SELECT v FROM meta WHERE k = 'dataset_id'");
       final stored = rows.isEmpty ? null : rows.first['v'] as String?;
@@ -228,8 +361,8 @@ class SqlNumberStore implements NumberStore {
       }
       return db;
     } on DatabaseException {
-      await db?.close();
-      return null;
+      await db.close();
+      rethrow;
     }
   }
 
@@ -239,7 +372,7 @@ class SqlNumberStore implements NumberStore {
     await _directory.create(recursive: true);
     final saved = await _markerDataset();
     if (saved != null && saved != datasetId) await _deleteFiles();
-    var db = await _tryOpen(key, datasetId);
+    var db = await _tryOpen(key, datasetId) ?? await _tryOpen(key, datasetId);
     if (db == null) {
       // Unreadable with this key (password changed, damaged) or made for
       // another dataset: start empty rather than keep stale or locked data.
@@ -309,6 +442,95 @@ class SqlNumberStore implements NumberStore {
   Future<bool> chatOpened(String mobile) async =>
       (await _d.rawQuery('SELECT 1 FROM chats WHERE mobile = ?', [mobile]))
           .isNotEmpty;
+
+  @override
+  Future<String?> getInfo(String key) async {
+    final r = await _d.rawQuery('SELECT v FROM meta WHERE k = ?', [key]);
+    return r.isEmpty ? null : r.first['v'] as String?;
+  }
+
+  static Future<void> _putInfo(DatabaseExecutor db, String key, String value) =>
+      db.rawInsert('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', [key, value]);
+
+  @override
+  Future<void> setInfo(String key, String value) => _putInfo(_d, key, value);
+
+  @override
+  Future<Set<int>> votedRows() async {
+    // one text instead of a row per voter: much faster for thousands of marks
+    final r = await _d.rawQuery('SELECT group_concat(row_id) AS ids FROM voted');
+    final text = '${r.first['ids'] ?? ''}';
+    return text.isEmpty ? {} : {for (final x in text.split(',')) int.parse(x)};
+  }
+
+  @override
+  Future<List<VotedMark>> votedMarks() async => [
+        for (final r in await _d.rawQuery('SELECT * FROM voted ORDER BY id'))
+          VotedMark(
+              rowId: (r['row_id'] as num?)?.toInt(),
+              voterId: '${r['voter_id'] ?? ''}',
+              part: '${r['part_no'] ?? ''}',
+              serial: '${r['serial_no'] ?? ''}',
+              name: '${r['name'] ?? ''}',
+              markedAt: (r['marked_at'] as num?)?.toInt() ?? 0)
+      ];
+
+  static void _insertVoted(Batch b, List<VotedMark> marks) {
+    for (final m in marks) {
+      b.rawInsert(
+          'INSERT OR REPLACE INTO voted '
+          '(row_id, voter_id, part_no, serial_no, name, marked_at) VALUES (?,?,?,?,?,?)',
+          [m.rowId, m.voterId, m.part, m.serial, m.name, m.markedAt]);
+    }
+  }
+
+  @override
+  Future<void> addVoted(List<VotedMark> marks) => _d.transaction((t) async {
+        final b = t.batch();
+        _insertVoted(b, marks);
+        await b.commit(noResult: true);
+      });
+
+  @override
+  Future<void> removeVoted(Iterable<int> rowIds) => _d.transaction((t) async {
+        final b = t.batch();
+        for (final id in rowIds) {
+          b.rawDelete('DELETE FROM voted WHERE row_id = ?', [id]);
+        }
+        await b.commit(noResult: true);
+      });
+
+  @override
+  Future<void> replaceVoted(List<VotedMark> marks, (String, String) info) =>
+      _d.transaction((t) async {
+        final b = t.batch()..rawDelete('DELETE FROM voted');
+        _insertVoted(b, marks);
+        await b.commit(noResult: true);
+        await _putInfo(t, info.$1, info.$2);
+      });
+
+  @override
+  Future<List<PhoneReport>> reports() async => [
+        for (final r in await _d
+            .rawQuery('SELECT * FROM reports ORDER BY name COLLATE NOCASE, phone_id'))
+          PhoneReport(
+              phoneId: '${r['phone_id']}',
+              name: '${r['name'] ?? ''}',
+              createdAt: (r['created_at'] as num?)?.toInt() ?? 0,
+              dataId: '${r['data_id'] ?? ''}',
+              count: (r['count'] as num?)?.toInt() ?? 0,
+              marks: r['marks'] as Uint8List? ?? Uint8List(0))
+      ];
+
+  @override
+  Future<void> putReport(PhoneReport r) => _d.rawInsert(
+      'INSERT OR REPLACE INTO reports '
+      '(phone_id, name, created_at, data_id, count, marks) VALUES (?,?,?,?,?,?)',
+      [r.phoneId, r.name, r.createdAt, r.dataId, r.count, r.marks]);
+
+  @override
+  Future<void> removeReport(String phoneId) =>
+      _d.rawDelete('DELETE FROM reports WHERE phone_id = ?', [phoneId]);
 }
 
 /// Mobile numbers of voters: the dataset's own column plus the numbers the

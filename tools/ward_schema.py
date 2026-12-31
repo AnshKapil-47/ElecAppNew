@@ -10,6 +10,7 @@ KEEP IN SYNC with `FIELDS` in excel_to_db.py and with lib/models/ward_schema.dar
 import sqlite3
 import time
 
+# The labels here are the Hindi ones; a Punjabi app gets its own from languages.py.
 # (column, Hindi label, slip label, show_in_list, show_in_detail, searchable,
 #  filterable, printable)
 FIELDS = [
@@ -50,6 +51,8 @@ OPTIONAL_FIELDS = [
     ("block",             "ब्लॉक",                "Block",            0, 1, 0, 0, 0),
     ("review_flag",       "जाँच",                 "Review Flag",      0, 0, 0, 0, 0),
     ("deleted",           "हटाया गया",            "Deleted",          0, 1, 0, 0, 0),
+    # the booth name in English, printed on the English slip (without it: polling_station)
+    ("polling_station_en", "Booth Name",          "Booth",            0, 1, 0, 0, 0),
 ]
 OPTIONAL_COLUMNS = [f[0] for f in OPTIONAL_FIELDS]
 

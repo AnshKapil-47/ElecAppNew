@@ -6,6 +6,10 @@ Usage (Windows):
     py -3 ac_to_db.py --ac 40 --name "अमरोहा" D:\\AC40              (a folder of .xlsx / .csv)
     py -3 ac_to_db.py --ac 40 --name "अमरोहा" AC40.xlsx
     py -3 ac_to_db.py --ac 40 --name "अमरोहा" p1-200.xlsx p201-400.xlsx --version 2
+    py -3 ac_to_db.py --state PB --ac 40 --name "ਸੰਗਰੂਰ" D:\\PB40   (Punjab: Punjabi)
+
+--state UP (default), UK (Uttarakhand) or PB (Punjab) sets the start of the dataset id and the
+mother tongue (UP and UK Hindi, PB Punjabi).
 
 Output (next to the first input, or --out FOLDER):
     UP-VS-2027-AC-040_v1.db          compact SQLite (see compact_db.py)
@@ -14,7 +18,8 @@ Output (next to the first input, or --out FOLDER):
 Upload the .db in the web builder like a ward file. The builder encrypts it.
 
 Reads the Vidhan Sabha Excel (ACNO, MACNAME, PARTNO, SRNO, VID, MVNAME, EFVNAME, MRNAME, EFRNAME,
-MHOUSENO, MAGE, MSEX, MMOHALLA, Name / Address of Polling Station, Ward, Panchayat, Block ...) and
+MHOUSENO, MAGE, MSEX, MMOHALLA, Name / Address of Polling Station, Ward, Panchayat, Block ...;
+Name of Polling Station EN = the booth name in English, optional) and
 the same columns as excel_to_db.py (any order, first row = headers, first sheet). MunWard is not
 needed: every voter gets the AC number. When there is no booth number column the part number is
 the booth number. The files are read row by row, so 8 lakh voters need little memory.
@@ -22,6 +27,7 @@ CSV is much faster to read than Excel.
 """
 
 import argparse
+import contextlib
 import csv
 import os
 import sqlite3
@@ -32,19 +38,20 @@ from pathlib import Path
 
 import compact_db
 import excel_to_db as X
+import languages as LG
 import ward_schema as W
 
 # ============================================================================
 # SETTINGS - edit these
 # ============================================================================
-DATASET_PREFIX = "UP-VS-2027"                          # dataset_id = <prefix>-AC-<nnn>
-ELECTION_NAME_HI = "विधानसभा चुनाव 2027"
+# dataset_id = <prefix>-AC-<nnn>; prefix, language and election name: STATES / VS_ELECTION_NAME
+# in languages.py
 ELECTION_TYPE = "Vidhan Sabha"
 SLIP_HEADER = "{election} — {ac} {name}"
 SLIP_FOOTER = X.SLIP_FOOTER
 
-# Other texts for the ward columns of a ward file: (app label, slip label)
-AC_LABELS = {"ward_no": ("विधानसभा सं.", "AC No")}
+# The slip label of the ward column of a ward file (its app label: languages.AC_WARD_LABEL)
+AC_SLIP_LABEL = "AC No"
 
 # More header spellings than the ward Excel (added to excel_to_db.HEADER_ALIASES)
 MORE_ALIASES = {
@@ -75,6 +82,7 @@ EXTRA_ALIASES = {
     "block": ["block"],
     "review_flag": ["reviewflag"],
     "deleted": ["deleted"],
+    "polling_station_en": X.HEADER_ALIASES["ps_en"],
 }
 RELATION = {"father": "पिता", "f": "पिता", "fthr": "पिता", "husband": "पति", "h": "पति",
             "hsbn": "पति", "mother": "माता", "m": "माता", "mthr": "माता", "other": "अन्य",
@@ -142,10 +150,12 @@ def read_voters(path):
         yield d
 
 
-def meta_for(ac, name, version):
+def meta_for(ac, name, version, state="UP"):
+    lang = LG.STATES[state]["language"]
+    election = LG.VS_ELECTION_NAME[lang]
     return {
-        "dataset_id": f"{DATASET_PREFIX}-AC-{ac:03d}",
-        "dataset_name": f"{ELECTION_NAME_HI} — {ac} {name}".strip(),
+        "dataset_id": f"{LG.STATES[state]['prefix']}-AC-{ac:03d}",
+        "dataset_name": f"{election} — {ac} {name}".strip(),
         "dataset_version": str(version),
         "election_type": ELECTION_TYPE,
         "ac_no": str(ac),
@@ -154,24 +164,28 @@ def meta_for(ac, name, version):
         "subtitle_column": "name_en",
         "family_column": "family_id",
         "mobile_column": "mobile",
-        "slip_header": SLIP_HEADER.format(election=ELECTION_NAME_HI, ac=ac, name=name).strip(),
-        "slip_footer": SLIP_FOOTER,
-        "whatsapp_greeting": X.WHATSAPP_GREETING,
+        "slip_header": SLIP_HEADER.format(election=election, ac=ac, name=name).strip(),
+        "slip_footer": SLIP_FOOTER[lang],
+        "whatsapp_greeting": X.WHATSAPP_GREETING[lang],
+        "language": lang,
         "created_on": time.strftime("%Y-%m-%d"),
     }
 
 
-def config_rows():
+def config_rows(lang="hi"):
     out = []
     for i, f in enumerate(W.FIELDS + W.OPTIONAL_FIELDS):
-        label, slip = AC_LABELS.get(f[0], (f[1], f[2]))
+        label, slip = LG.LABELS[f[0]][lang] if f[0] in LG.LABELS else f[1], f[2]
+        if f[0] == "ward_no":
+            label, slip = LG.AC_WARD_LABEL[lang], AC_SLIP_LABEL
         out.append((f[0], label, slip, *f[3:8], i + 1,
                     W.SLIP_ORDER.index(f[0]) + 1 if f[0] in W.SLIP_ORDER else 0))
     return out
 
 
-def convert(files, ac, name, version, db_path, issues_path, log=print):
+def convert(files, ac, name, version, db_path, issues_path, log=print, state="UP"):
     """Files -> temporary ward-format file -> compact file. Returns the counts."""
+    lang = LG.STATES[state]["language"]
     with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.abspath(db_path))) as tmp:
         stage = os.path.join(tmp, "stage.db")
         con = sqlite3.connect(stage)
@@ -191,7 +205,7 @@ def convert(files, ac, name, version, db_path, issues_path, log=print):
 
                 def flush(batch):
                     issues = []
-                    rows = X.build_rows(batch, ac, issues, relation_optional=True)
+                    rows = X.build_rows(batch, ac, issues, relation_optional=True, lang=lang)
                     con.executemany(insert, [tuple(r.get(c) for c in cols) for r in rows])
                     for r in rows:
                         for col, what in (("part_no", "part number"), ("serial_no", "serial number")):
@@ -233,15 +247,17 @@ def convert(files, ac, name, version, db_path, issues_path, log=print):
                 w.writerows((ac, v, "voter_id", v, f"same voter ID {c} times - all kept, please check")
                             for v, c in dup)
                 n_issues += len(empty) + len(dup)
-            con.executemany("INSERT INTO app_config VALUES (?,?,?,?,?,?,?,?,?,?)", config_rows())
+            con.executemany("INSERT INTO app_config VALUES (?,?,?,?,?,?,?,?,?,?)", config_rows(lang))
             con.executemany("INSERT INTO app_meta VALUES (?,?)",
-                            list(meta_for(ac, name, version).items()))
+                            list(meta_for(ac, name, version, state).items()))
             con.commit()
         finally:
             con.close()
+        with contextlib.closing(sqlite3.connect(stage)) as con:
+            warning = LG.mismatch_text(lang, LG.detect_language(con))
         log("Making the compact file ...")
         info = compact_db.compact(stage, db_path)
-    info.update(issues=n_issues, duplicates=len(dup), no_id=len(empty))
+    info.update(warning=warning, issues=n_issues, duplicates=len(dup), no_id=len(empty))
     return info
 
 
@@ -249,6 +265,8 @@ def main():
     ap = argparse.ArgumentParser(description="One Vidhan Sabha AC (Excel/CSV files) -> one SQLite file")
     ap.add_argument("inputs", nargs="+", help="files or folders (.xlsx / .csv)")
     ap.add_argument("--ac", type=int, required=True, help="AC number, e.g. 40")
+    ap.add_argument("--state", type=str.upper, choices=list(LG.STATES), default="UP",
+                    help="UP (default), UK = Uttarakhand, PB = Punjab (Punjabi)")
     ap.add_argument("--name", default="", help="AC name, shown in the app and on the slip")
     ap.add_argument("--version", type=int, default=1, help="raise for updated data of the same AC")
     ap.add_argument("--out", help="output folder (default: next to the first input)")
@@ -258,19 +276,23 @@ def main():
     first = Path(a.inputs[0]).resolve()
     out_dir = Path(a.out) if a.out else first.parent
     out_dir.mkdir(parents=True, exist_ok=True)
-    base = f"{DATASET_PREFIX}-AC-{a.ac:03d}_v{a.version}"
+    prefix = LG.STATES[a.state]["prefix"]
+    base = f"{prefix}-AC-{a.ac:03d}_v{a.version}"
     db_path, issues_path = out_dir / f"{base}.db", out_dir / f"{base}_issues.csv"
     t = time.time()
-    info = convert(files, a.ac, a.name.strip(), a.version, db_path, issues_path)
+    info = convert(files, a.ac, a.name.strip(), a.version, db_path, issues_path, state=a.state)
     print()
     print(f"  AC              : {a.ac} {a.name}")
-    print(f"  Dataset ID      : {DATASET_PREFIX}-AC-{a.ac:03d}   version {a.version}")
+    print(f"  Dataset ID      : {prefix}-AC-{a.ac:03d}   version {a.version}")
+    print(f"  Language        : {LG.LANGUAGES[LG.STATES[a.state]['language']]}")
     print(f"  Voters          : {info['voters']:,}")
     print(f"  Different names : {info['names']:,}")
     print(f"  Repeated IDs    : {info['duplicates']:,}    without ID: {info['no_id']:,}")
     print(f"  Issues          : {info['issues']:,} (see {issues_path.name})")
     print(f"  File            : {db_path}  ({db_path.stat().st_size / 1048576:.1f} MB)")
     print(f"  Time            : {time.time() - t:.0f} s")
+    if info["warning"]:
+        print(f"\nWARNING: --state is {a.state}. {info['warning']}")
     print("\nNext: upload this .db in the web builder.")
 
 

@@ -42,10 +42,6 @@ String whatsAppClickToChat(String mobile10, String text) =>
     'https://api.whatsapp.com/send?phone=${whatsAppPhone(mobile10)}'
     '&text=${Uri.encodeComponent(text)}';
 
-/// The greeting typed into a new chat when the dataset has no
-/// `whatsapp_greeting` in `app_meta`.
-const defaultWhatsAppGreeting = 'नमस्ते 🙏 आपकी मतदाता पर्ची';
-
 /// WhatsApp could not be started in the way asked for.
 class WhatsAppLaunchException implements Exception {
   WhatsAppLaunchException(this.message);

@@ -40,6 +40,15 @@
         <input id="app_label" type="text" maxlength="30" placeholder="e.g. Ram Kumar Sarthi" autocomplete="off">
         <span class="msg" id="m_app_label"></span>
       </label>
+      <div class="req" data-for="language">
+        <strong>App language <span class="star">*</span></strong>
+        <div class="seg" id="lang_seg" role="radiogroup" aria-label="App language">
+          <label><input type="radio" name="language" value="hi" checked> <span>English + Hindi (हिन्दी)</span></label>
+          <label><input type="radio" name="language" value="pa"> <span>English + Punjabi (ਪੰਜਾਬੀ)</span></label>
+        </div>
+        <span class="hint">The app always shows English and this mother tongue. The matching one is chosen when you upload the .db file.</span>
+        <span class="msg big" id="m_language"></span>
+      </div>
     </section>
 
     <section class="card">
@@ -76,6 +85,17 @@
         <input type="checkbox" id="keep_password">
         <span>Keep this customer's existing password (the login stays the same after the update)</span>
       </label>
+      <div class="danger hidden" id="login_loss" role="alert">
+        <p><strong>Workers will lose all Voted marks and added mobile numbers on their phones.</strong>
+          <span id="loss_login">This customer's password or mobile number is changing. To keep them, use the same mobile number and tick
+          &ldquo;Keep this customer's existing password&rdquo;.</span>
+          <span id="loss_dataset"></span></p>
+        <label class="check">
+          <input type="checkbox" id="confirm_loss">
+          <span>I understand, build it anyway</span>
+        </label>
+        <span class="msg" id="m_confirm_loss"></span>
+      </div>
       <p class="note hidden" id="exists_note">A customer with this code already exists. Building will replace it.</p>
     </section>
 
@@ -125,12 +145,14 @@
       <span class="msg" id="m_db"></span>
       <div class="progress hidden" id="db_progress"><div class="bar"><div id="db_bar"></div></div><span id="db_pct"></span></div>
       <div id="check" class="check_panel hidden" aria-live="polite"></div>
+      <span class="msg big" id="m_language2"></span>
     </section>
 
     <section class="card" id="slip_card">
       <h2>5. Slip design <span class="hint inline">(optional) &middot; printed on Bluetooth, Print and Share slips</span></h2>
       <div class="slipgrid">
         <div class="slipform">
+          <p class="hint">These texts are printed on the slip in <strong id="mt_name">Hindi</strong>, and on the English slip too unless you fill in an English version below.</p>
           <label>Party name <span class="opt">(optional)</span> <span class="hint inline">(top line, largest)</span>
             <input id="slip_party" type="text" maxlength="120" autocomplete="off" placeholder="e.g. भारतीय जनता पार्टी">
             <span class="msg" id="m_slip_party"></span>
@@ -149,12 +171,41 @@
           </label>
           <label>Slip title <span class="opt">(optional)</span>
             <input id="slip_title" type="text" maxlength="60" autocomplete="off" value="Voter Slip">
+            <span class="hint">&ldquo;Voter Slip&rdquo; or empty: the standard title in the language of the slip.</span>
             <span class="msg" id="m_slip_title"></span>
           </label>
           <label>Footer <span class="opt">(optional)</span>
             <input id="slip_footer" type="text" maxlength="160" autocomplete="off" placeholder="e.g. कृपया मतदान अवश्य करें">
             <span class="msg" id="m_slip_footer"></span>
           </label>
+          <details class="english" id="slip_english">
+            <summary>English versions <span class="opt">(optional)</span></summary>
+            <span class="hint">Used when the worker prints the slip in English. An empty box prints the text above.</span>
+            <label>Party name in English
+              <input id="slip_party_en" type="text" maxlength="120" autocomplete="off">
+              <span class="msg" id="m_slip_party_en"></span>
+            </label>
+            <label>Constituency / election name in English
+              <input id="slip_election_en" type="text" maxlength="160" autocomplete="off">
+              <span class="msg" id="m_slip_election_en"></span>
+            </label>
+            <label>Leader name in English
+              <input id="slip_leader_name_en" type="text" maxlength="80" autocomplete="off">
+              <span class="msg" id="m_slip_leader_name_en"></span>
+            </label>
+            <label>Voting date &amp; time text in English
+              <textarea id="slip_vote_time_en" rows="2" maxlength="160" placeholder="e.g. Voting: 14 Feb 2027, 7 am to 6 pm"></textarea>
+              <span class="msg" id="m_slip_vote_time_en"></span>
+            </label>
+            <label>Slip title in English
+              <input id="slip_title_en" type="text" maxlength="60" autocomplete="off">
+              <span class="msg" id="m_slip_title_en"></span>
+            </label>
+            <label>Footer in English
+              <input id="slip_footer_en" type="text" maxlength="160" autocomplete="off" placeholder="e.g. Please do vote">
+              <span class="msg" id="m_slip_footer_en"></span>
+            </label>
+          </details>
           <div class="slipimgs">
             <div class="slipimg">
               <strong>Leader photo <span class="opt">(optional)</span></strong>
@@ -177,6 +228,10 @@
           <div class="seg small" id="style_seg" title="The style the Print button starts with on the phones; the worker can switch it on the slip screen.">
             <label><input type="radio" name="slip_style" value="photo" checked> <span>With photo &amp; symbol (default)</span></label>
             <label><input type="radio" name="slip_style" value="details"> <span>Details only</span></label>
+          </div>
+          <div class="seg small" title="Preview only: the worker chooses the slip language on the phone.">
+            <label><input type="radio" name="slip_lang" value="mt" checked> <span id="mt_seg">हिन्दी</span></label>
+            <label><input type="radio" name="slip_lang" value="en"> <span>English</span></label>
           </div>
           <div class="paper" id="paper"><canvas id="slip_canvas" width="384" height="200"></canvas></div>
           <div class="seg small">

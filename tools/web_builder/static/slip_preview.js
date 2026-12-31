@@ -1,18 +1,26 @@
 // Live slip preview for the builder page.
 //
 // Draws the slip with the SAME layout numbers as lib/widgets/slip_widget.dart, with the SAME bundled
-// font (NotoSansDevanagari, served from /font/slip.ttf), and then converts it to 1 bit with the SAME
+// fonts (NotoSansDevanagari, served from /font/slip.ttf, and NotoSansGurmukhi for the letters it does
+// not have, from /font/slip_pa.ttf), and then converts it to 1 bit with the SAME
 // rules as lib/services/escpos.dart (sharp threshold; Floyd-Steinberg only inside the photo and symbol
 // areas). The browser shapes Hindi with HarfBuzz like Flutter does, so what you see is what the
 // printer prints, up to a pixel of text anti-aliasing at letter edges.
 (function () {
   'use strict';
-  const FONT = 'NotoSansDevanagari';
+  const FONT = 'NotoSansDevanagari, NotoSansGurmukhi';
   const C = {
     pad: 10, boxPad: 10, boxStroke: 2, indent: 20, safety: 6,
     photoW: 110, photoH: 130, symbol: 110,
     party: 26, election: 20, small: 16, symbolLabel: 18, title: 24, field: 22, footer: 20,
-    lineHeight: 1.4, caption: 'चुनाव चिन्ह',
+    lineHeight: 1.4,
+  };
+  // The fixed texts by slip language (tools/languages.py SLIP_CAPTION / SLIP_TITLE and
+  // lib/l10n/app_text.dart). The title is used when the title field is empty or "Voter Slip".
+  const TEXTS = {
+    hi: { caption: 'चुनाव चिन्ह', title: 'मतदाता पर्ची' },
+    pa: { caption: 'ਚੋਣ ਨਿਸ਼ਾਨ', title: 'ਵੋਟਰ ਪਰਚੀ' },
+    en: { caption: 'Election Symbol', title: 'Voter Slip' },
   };
   const DARK = { threshold: 160, bias: 28 };
   const NORMAL = { threshold: 128, bias: 0 };
@@ -82,7 +90,7 @@
   }
 
   /**
-   * data: {party, election, leaderName, voteTime, title, footer, fields:[{label,value}],
+   * data: {party, election, leaderName, voteTime, title, footer, lang: 'hi'|'pa'|'en', fields:[{label,value}],
    *        leader: ImageBitmap|HTMLImageElement|null, symbol: same|null}
    * opts: {width: 384|576, dark: bool}
    * Draws into [canvas] (resized) and returns {width, height, black}.
@@ -160,7 +168,7 @@
           drawFitted(ctx, data.symbol, sx, yy, C.symbol, C.symbol, 'contain');
           regions.push([sx, yy, C.symbol, C.symbol]);
           yy += C.symbol;
-          yy += drawLines(ctx, [C.caption], C.symbolLabel, rx + colW / 2, yy, 'center');
+          yy += drawLines(ctx, [(TEXTS[data.lang] || TEXTS.hi).caption], C.symbolLabel, rx + colW / 2, yy, 'center');
         }
         drawLines(ctx, voteLines, C.small, rx + colW / 2, yy, 'center');
       }
@@ -227,8 +235,8 @@
   }
 
   async function ready() {
-    try { await document.fonts.load(fontStr(22), 'नमस्ते Name'); } catch (e) { /* render anyway */ }
+    try { await document.fonts.load(fontStr(22), 'नमस्ते Name ਪੰਜਾਬੀ'); } catch (e) { /* render anyway */ }
   }
 
-  window.SlipPreview = { render, ready, constants: C };
+  window.SlipPreview = { render, ready, constants: C, texts: TEXTS };
 })();

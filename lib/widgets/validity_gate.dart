@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_text.dart';
 import '../services/app_services.dart';
 import '../services/validity_guard.dart';
 import 'branding.dart';
@@ -116,8 +117,8 @@ class TimeBlockedScreen extends StatelessWidget {
                   const SizedBox(height: 16),
                   Text(
                     auto
-                        ? 'Automatic date & time चालू करें\nTurn on Automatic date & time'
-                        : 'फ़ोन की तारीख़/समय ग़लत है\nPhone date/time is incorrect',
+                        ? '${tr.autoTimeTitle}\nTurn on Automatic date & time'
+                        : '${tr.clockTitle}\nPhone date/time is incorrect',
                     key: const ValueKey('blocked-title'),
                     textAlign: TextAlign.center,
                     style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
@@ -125,10 +126,9 @@ class TimeBlockedScreen extends StatelessWidget {
                   const SizedBox(height: 12),
                   Text(
                     auto
-                        ? 'ऐप चलाने के लिए फ़ोन की तारीख़ और समय अपने-आप सेट होना ज़रूरी है।\n'
+                        ? '${tr.autoTimeText}\n'
                             'The app needs the phone\'s date and time to be set automatically.'
-                        : 'सही तारीख़ और समय सेट करें (Automatic date & time चालू करें)। आपका डेटा सुरक्षित है, '
-                            'समय सही होते ही ऐप अपने-आप खुल जाएगा।\n'
+                        : '${tr.clockText}\n'
                             'Set the correct date and time (turn on Automatic date & time). Your data is '
                             'safe; the app opens by itself once the time is right.',
                     textAlign: TextAlign.center,
@@ -195,7 +195,7 @@ class ExpiredScreen extends StatelessWidget {
                       style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
                   const SizedBox(height: 20),
                   Text(
-                    'इस ऐप की वैधता समाप्त हो गई है',
+                    tr.expiredTitle,
                     key: const ValueKey('expired-title-hi'),
                     textAlign: TextAlign.center,
                     style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
@@ -208,12 +208,12 @@ class ExpiredScreen extends StatelessWidget {
                     style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 14),
-                  Text('समाप्ति तिथि / Expired on: ${formatValidTill(s.customer.validTill)}',
+                  Text('${tr.expiredOn} / Expired on: ${formatValidTill(s.customer.validTill)}',
                       key: const ValueKey('expired-date'),
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyLarge),
                   const SizedBox(height: 14),
-                  Text('अपने प्रदाता से संपर्क करें\nContact your provider',
+                  Text('${tr.expiredContact}\nContact your provider',
                       key: const ValueKey('expired-contact'),
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),

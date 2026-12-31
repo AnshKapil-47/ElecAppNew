@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_text.dart';
 import '../models/voter.dart';
+import '../services/app_services.dart';
 import 'branding.dart';
+import 'voted_button.dart';
 import 'whatsapp_action.dart' show whatsAppGreen;
 
 /// Colours of the card's fields (fixed, so a field is spotted the same way in
@@ -16,14 +19,14 @@ const actionFamilyColor = Color(0xFF6A1B9A);
 /// The gender colour of [voter] (magenta women, blue men, purple other/empty).
 Color genderColor(Voter v) {
   final g = '${v.text('gender')} ${v.text('gender_en')}'.toLowerCase();
-  if (g.contains('महिला') || g.contains('female')) return voterFemaleColor;
-  if (g.contains('पुरुष') || g.contains('male')) return voterMaleColor;
+  if (g.contains(tr.genderFemale) || g.contains('female')) return voterFemaleColor;
+  if (g.contains(tr.genderMale) || g.contains('male')) return voterMaleColor;
   return voterOtherColor;
 }
 
 /// "53 वर्ष • महिला" (each part only when there is a value).
 String ageGenderText(Voter v) => [
-      if (v.text('age').trim().isNotEmpty) '${v.text('age').trim()} वर्ष',
+      if (v.text('age').trim().isNotEmpty) '${v.text('age').trim()} ${tr.years}',
       if (v.text('gender').trim().isNotEmpty)
         v.text('gender').trim()
       else if (v.text('gender_en').trim().isNotEmpty)
@@ -37,7 +40,7 @@ String? relativeLine(Voter v) {
       : v.text('relative_name_en').trim();
   if (name.isEmpty) return null;
   final rel = v.text('relation_type').trim();
-  return '${rel.isEmpty ? unknownRelationText : rel}: $name';
+  return '${rel.isEmpty ? tr.unknownRelation : rel}: $name';
 }
 
 /// The voter ID in a small rounded badge in a light tint of the theme colour.
@@ -73,9 +76,10 @@ class VoterIdBadge extends StatelessWidget {
 }
 
 
-/// One voter card: name (Hindi bold, English under it) with the voter ID badge,
+/// One voter card: name (mother tongue bold, English under it) with the voter ID badge,
 /// relative and age/gender, house and part/serial, the booth in a tinted box,
-/// and (on the search screen) the four action buttons.
+/// (on the search screen) the four action buttons, and the "Voted" button. A voter marked
+/// as voted has a green edge.
 class VoterTile extends StatelessWidget {
   const VoterTile({
     super.key,
@@ -112,6 +116,13 @@ class VoterTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final marks = AppScope.of(context).voted;
+    return ListenableBuilder(
+        listenable: marks,
+        builder: (context, _) => _card(context, marks.isMarked(voter)));
+  }
+
+  Widget _card(BuildContext context, bool voted) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final (first: title, second: subtitle) = voter.names(titleColumn, subtitleColumn);
@@ -122,8 +133,8 @@ class VoterTile extends StatelessWidget {
     final part = voter.text('part_no').trim();
     final serial = voter.text('serial_no').trim();
     final partSerial = [
-      if (part.isNotEmpty) 'भाग $part',
-      if (serial.isNotEmpty) 'क्रम #$serial',
+      if (part.isNotEmpty) '${tr.part} $part',
+      if (serial.isNotEmpty) '${tr.serial} #$serial',
     ].join(' • ');
     final ps = voter.text('ps_no').trim();
     final station = voter.text('polling_station').trim();
@@ -139,7 +150,12 @@ class VoterTile extends StatelessWidget {
         color: highlight ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.10), Colors.white) : Colors.white,
         elevation: 2,
         shadowColor: Colors.black38,
-        borderRadius: BorderRadius.circular(18),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: voted
+              ? const BorderSide(color: votedGreen, width: 2.5)
+              : BorderSide.none,
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -214,7 +230,7 @@ class VoterTile extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(house.isEmpty ? '' : 'मकान: $house',
+                        child: Text(house.isEmpty ? '' : '${tr.house}: $house',
                             key: const ValueKey('tile-house'),
                             style: const TextStyle(fontSize: 15, color: ink)),
                       ),
@@ -285,6 +301,12 @@ class VoterTile extends StatelessWidget {
                     ],
                   ),
                 ],
+                const SizedBox(height: 8),
+                SizedBox(
+                  key: const ValueKey('tile-voted'),
+                  width: double.infinity,
+                  child: VotedButton(voters: [voter]),
+                ),
               ],
             ),
           ),

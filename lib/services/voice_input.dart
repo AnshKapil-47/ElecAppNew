@@ -2,25 +2,29 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../l10n/app_text.dart';
 import 'secure_store.dart';
 
-/// Language of the voice input (Hindi = hi-IN, English = en-IN).
+/// Language of the voice input (Hindi = hi-IN, Punjabi = pa-IN, English = en-IN). An app has
+/// English and its own mother tongue ([native]).
 enum VoiceLanguage {
   hindi('hi-IN', 'हिं'),
+  punjabi('pa-IN', 'ਪੰ'),
   english('en-IN', 'EN');
 
   const VoiceLanguage(this.tag, this.short);
   final String tag;
   final String short;
 
-  static VoiceLanguage parse(
-    Object? v, [
-    VoiceLanguage fallback = VoiceLanguage.hindi,
-  ]) => switch (v) {
-    'hindi' => VoiceLanguage.hindi,
-    'english' => VoiceLanguage.english,
-    _ => fallback,
+  /// The mother tongue of this app.
+  static VoiceLanguage get native => switch (tr.language) {
+    AppLanguage.hi => VoiceLanguage.hindi,
+    AppLanguage.pa => VoiceLanguage.punjabi,
   };
+
+  /// The saved choice: English or (also for a language this app does not have) [native].
+  static VoiceLanguage parse(Object? v) =>
+      v == 'english' ? VoiceLanguage.english : native;
 }
 
 enum VoiceOutcome { ok, cancelled, noMatch, network, unavailable, failed }
@@ -225,9 +229,9 @@ class VoiceRunner {
 String? voiceMessage(VoiceOutcome o) => switch (o) {
   VoiceOutcome.ok => null,
   VoiceOutcome.noMatch || VoiceOutcome.cancelled || VoiceOutcome.failed =>
-    'आवाज़ नहीं सुनी गई, फिर से बोलें\nCouldn\'t hear, try again',
+    '${tr.voiceNotHeard}\nCouldn\'t hear, try again',
   VoiceOutcome.network =>
-    'No internet and no offline speech pack.\nDownload the offline Hindi/English speech pack in '
+    'No internet and no offline speech pack.\nDownload the offline ${tr.englishName}/English speech pack in '
         'Google app → Settings → Voice for offline voice search',
   VoiceOutcome.unavailable => 'Voice input is not available on this phone.',
 };
@@ -252,7 +256,7 @@ class SearchSettingsStore {
     try {
       return VoiceLanguage.parse(await _store.read(_langKey));
     } catch (_) {
-      return VoiceLanguage.hindi;
+      return VoiceLanguage.native;
     }
   }
 

@@ -5,6 +5,8 @@
 /// box they belong in. Anything else (a name) is only trimmed and stays where it was spoken.
 library;
 
+import 'search_keys.dart' show asciiDigits;
+
 enum VoiceTarget { name, detail }
 
 class VoiceQuery {
@@ -29,17 +31,25 @@ const _digitWords = {
   'शून्य': '0', 'जीरो': '0', 'ज़ीरो': '0', 'एक': '1', 'दो': '2', 'तीन': '3', 'चार': '4',
   'पांच': '5', 'पाँच': '5', 'पाच': '5', 'छह': '6', 'छः': '6', 'छे': '6', 'छै': '6', 'छ': '6',
   'सात': '7', 'आठ': '8', 'नौ': '9', 'नो': '9',
+  // Punjabi (looked up without dot, bindi, tippi and addak, see [_plainPunjabi])
+  'ਸਿਫਰ': '0', 'ਜੀਰੋ': '0', 'ਇਕ': '1', 'ਦੋ': '2', 'ਤਿਨ': '3', 'ਚਾਰ': '4', 'ਪਜ': '5',
+  'ਛੇ': '6', 'ਛੀ': '6', 'ਸਤ': '7', 'ਅਠ': '8', 'ਨੌ': '9', 'ਨੋ': '9',
 };
 const _repeatWords = {
   'double': 2, 'डबल': 2, 'दुगुना': 2, 'triple': 3, 'ट्रिपल': 3, 'तिगुना': 3,
+  'ਡਬਲ': 2, 'ਦੁਗਣਾ': 2, 'ਦੁਗੁਣਾ': 2, 'ਟ੍ਰਿਪਲ': 3, 'ਟਰਿਪਲ': 3, 'ਤਿਗਣਾ': 3, 'ਤਿਗੁਣਾ': 3,
 };
 
-/// Hindi spellings of the letter names (and English ones the recogniser likes to write).
+/// Hindi and Punjabi spellings of the letter names (and English ones the recogniser likes to write).
 const _letterNames = {
   'ए': 'A', 'बी': 'B', 'पी': 'P', 'सी': 'C', 'डी': 'D', 'ई': 'E', 'एफ': 'F', 'जी': 'G',
   'एच': 'H', 'आई': 'I', 'जे': 'J', 'के': 'K', 'एल': 'L', 'एम': 'M', 'एन': 'N', 'ओ': 'O',
   'क्यू': 'Q', 'आर': 'R', 'एस': 'S', 'टी': 'T', 'यू': 'U', 'वी': 'V', 'डब्ल्यू': 'W',
   'डब्लू': 'W', 'एक्स': 'X', 'वाई': 'Y', 'जेड': 'Z', 'ज़ेड': 'Z', 'ज़ी': 'Z',
+  'ਏ': 'A', 'ਬੀ': 'B', 'ਪੀ': 'P', 'ਸੀ': 'C', 'ਡੀ': 'D', 'ਈ': 'E', 'ਐਫ': 'F', 'ਜੀ': 'G',
+  'ਐਚ': 'H', 'ਏਚ': 'H', 'ਆਈ': 'I', 'ਜੇ': 'J', 'ਕੇ': 'K', 'ਐਲ': 'L', 'ਐਮ': 'M', 'ਐਨ': 'N',
+  'ਓ': 'O', 'ਕਿਊ': 'Q', 'ਕਯੂ': 'Q', 'ਆਰ': 'R', 'ਐਸ': 'S', 'ਟੀ': 'T', 'ਯੂ': 'U', 'ਵੀ': 'V',
+  'ਡਬਲਯੂ': 'W', 'ਡਬਲਿਊ': 'W', 'ਡਬਲਿਯੂ': 'W', 'ਐਕਸ': 'X', 'ਵਾਈ': 'Y', 'ਜੈਡ': 'Z',
   'ay': 'A', 'bee': 'B', 'pee': 'P', 'see': 'C', 'dee': 'D', 'eff': 'F', 'gee': 'G',
   'aitch': 'H', 'jay': 'J', 'kay': 'K', 'ell': 'L', 'em': 'M', 'en': 'N', 'cue': 'Q',
   'are': 'R', 'ess': 'S', 'tee': 'T', 'you': 'U', 'vee': 'V', 'ex': 'X', 'why': 'Y', 'zed': 'Z',
@@ -47,21 +57,24 @@ const _letterNames = {
 
 final _splitter = RegExp(r'[\s.\-,_/]+');
 final _epicLike = RegExp(r'^[A-Z]{3}[0-9]+$');
-final _devanagariDigits = RegExp('[०-९]');
 
-String _asciiDigits(String s) => s.replaceAllMapped(
-    _devanagariDigits, (m) => String.fromCharCode(0x30 + m.group(0)!.codeUnitAt(0) - 0x0966));
+/// Punjabi words are written with or without the small signs (ਤਿੰਨ / ਤਿਨ, ਸੱਤ / ਸਤ, ਜ਼ੀਰੋ / ਜੀਰੋ):
+/// they are looked up without them.
+final _punjabiSigns = RegExp('[\u0a3c\u0a01\u0a02\u0a70\u0a71]');
+String _plainPunjabi(String s) =>
+    s.replaceAll('\u0a5b', '\u0a1c').replaceAll('\u0a5e', '\u0a2b').replaceAll(_punjabiSigns, '');
 
 /// Tokens made only of letters/digits/number words/letter names, or null when the text is a name.
 String? _asCode(String text) {
-  final tokens = _asciiDigits(text)
+  final tokens = asciiDigits(text)
       .split(_splitter)
       .where((t) => t.isNotEmpty)
       .toList();
   if (tokens.isEmpty) return null;
   final out = StringBuffer();
   var repeat = 1;
-  for (final raw in tokens) {
+  for (final token in tokens) {
+    final raw = _plainPunjabi(token);
     final t = raw.toLowerCase();
     if (_repeatWords.containsKey(t) || _repeatWords.containsKey(raw)) {
       repeat = _repeatWords[t] ?? _repeatWords[raw]!;

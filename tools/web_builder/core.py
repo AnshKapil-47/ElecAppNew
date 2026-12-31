@@ -26,6 +26,7 @@ TOOLS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLS))
 import customer_build as C  # noqa: E402
 import encrypt_db as E  # noqa: E402
+import languages as LG  # noqa: E402
 
 LOGO_MAX_BYTES = 10 * 1024 * 1024   # photo 2
 SLIP_IMAGE_MAX_BYTES = 10 * 1024 * 1024   # slip leader photo / party symbol
@@ -228,7 +229,9 @@ def inspect_db(path: Path) -> dict:
         # a ward file's dataset name is usually the same text as the slip header: do not
         # print it twice
         out["slip_election"] = "" if name == out["slip_header"].strip() else name
-        out["slip_sample"] = slip_sample_fields(c)
+        # the mother tongue of the names ("hi", "pa", "" = cannot tell): preselects the app language
+        out["language"] = LG.detect_language(c)
+        out["slip_samples"] = slip_sample_fields(c, bool(out["ac_no"]))
         # a compact (AC) file keeps these in small tables; counting through its `voters` view is slow
         compact = str(meta.get("format") or "").startswith("compact-")
         places, families, family = ("p", "v", "family") if compact else ("voters", "voters", "family_id")
@@ -244,7 +247,7 @@ def inspect_db(path: Path) -> dict:
         if not meta.get("dataset_name"):
             out["warnings"].append("app_meta has no dataset_name; the dataset id is used instead.")
         # the first voters, as the app's list shows them
-        out["columns"] = ["Name (हिंदी)", "Name (English)", "Relation", "Age", "House No",
+        out["columns"] = [{"pa": "Name (ਪੰਜਾਬੀ)"}.get(out["language"], "Name (हिंदी)"), "Name (English)", "Relation", "Age", "House No",
                           "Part / Serial"]
         rows = c.execute(
             "SELECT name_hi, name_en, relation_type, relation_type_en, relative_name_hi, "
@@ -271,11 +274,18 @@ DEFAULT_SLIP_ORDER = ["serial_no", "ward_no", "voter_id", "name_hi", "name_en", 
                       "relative_name_en", "house_no", "age", "gender_en", "ps_no", "polling_station"]
 
 
-def slip_fields(cfg: list[dict], real: list[str], voter: dict) -> list[dict]:
-    """The voter details of one slip, exactly as the app builds them (SlipData.of): the printable
-    columns in `slip_order` (old files without it: the fixed default order), `slip_label` when filled in
-    (else `label`), empty values left out. name_en / relative_name_en are joined to the Hindi line;
-    the relative shows its relation ."""
+# one detail, two columns: (mother tongue, English). Same table: slipPairs in column_config.dart
+SLIP_PAIRS = [("name_hi", "name_en"), ("relative_name_hi", "relative_name_en"),
+              ("relation_type", "relation_type_en"), ("gender", "gender_en"),
+              ("polling_station", "polling_station_en")]
+
+
+def slip_fields(cfg: list[dict], real: list[str], voter: dict, lang: str = "hi",
+                is_ac: bool = False) -> list[dict]:
+    """The voter details of one slip in one language ("hi", "pa" or "en"), exactly as the app builds
+    them (SlipData.of): the printable columns in `slip_order` (old files without it: the fixed
+    default order), empty values left out. A detail with two columns (name, relative, gender,
+    booth) is printed once, in the slip's language, or in the other one when that is empty."""
     has_order = any("slip_order" in r for r in cfg)
     printable = [r for r in cfg if r.get("column_name") in real and _truthy(r.get("printable"))]
     names = {r["column_name"] for r in printable}
@@ -293,34 +303,35 @@ def slip_fields(cfg: list[dict], real: list[str], voter: dict) -> list[dict]:
         v = voter.get(c)
         return "" if v is None else str(v).strip()
 
-    out = []
+    out, done = [], set()
     for r in printable:
-        if r["column_name"] == "name_hi" and not text("name_hi"):   # same rule as SlipData
-            voter = {**voter, "name_hi": text("name_en") or "नाम उपलब्ध नहीं", "name_en": ""}
         c = r["column_name"]
-        value = text(c)
-        if c == "name_en" and "name_hi" in names:
+        pair = next((p for p in SLIP_PAIRS if c in p), (c, c))
+        if pair in done:
             continue
-        if c == "relative_name_en" and "relative_name_hi" in names:
-            continue
-        if c in ("relation_type", "relation_type_en") and "relative_name_hi" in names:
-            continue
-        if c == "name_hi" and "name_en" in names and text("name_en"):
-            value = f"{value} ({text('name_en')})" if value else text("name_en")
-        if c == "relative_name_hi":
-            # only the name on the slip, no relation word
-            if "relative_name_en" in names and text("relative_name_en"):
-                en = text("relative_name_en")
-                value = f"{value} / {en}" if value else en
+        done.add(pair)
+        if pair[0] == "relation_type" and names & {"relative_name_hi", "relative_name_en"}:
+            continue                       # only the name on the slip, no relation word
+        mother, english = text(pair[0]), text(pair[1])
+        if lang != "en" and pair[0] in ("gender", "relation_type"):   # the build does this
+            words, find = ((LG.GENDER, LG.gender_en) if pair[0] == "gender"
+                           else (LG.RELATION, LG.relation_en))
+            known = find(mother) or find(english)
+            mother = words[known][lang] if known else mother
+        value = (english or mother) if lang == "en" else (mother or english)
+        if not value and pair[0] == "name_hi":
+            value = LG.NO_NAME[lang]       # same rule as SlipData
         if not value:
             continue
-        label = (str(r.get("slip_label") or "").strip() or str(r.get("label") or "").strip() or c)
+        label = str(r.get("slip_label") or "").strip() or str(r.get("label") or "").strip() or c
+        if lang != "en" and c in LG.SLIP_LABELS:
+            label = (LG.AC_WARD_LABEL if is_ac and c == "ward_no" else LG.SLIP_LABELS[c])[lang]
         out.append({"label": label, "value": value})
     return out
 
 
-def slip_sample_fields(c: sqlite3.Connection) -> list[dict]:
-    """The first voter's slip details (see slip_fields)."""
+def slip_sample_fields(c: sqlite3.Connection, is_ac: bool = False) -> dict[str, list[dict]]:
+    """The first voter's slip details in every slip language (see slip_fields)."""
     try:
         cur = c.execute("SELECT * FROM app_config")
         names = [d[0] for d in cur.description]
@@ -329,11 +340,11 @@ def slip_sample_fields(c: sqlite3.Connection) -> list[dict]:
         cur = c.execute("SELECT * FROM voters ORDER BY id LIMIT 1")
         row = cur.fetchone()
         if row is None:
-            return []
+            return {}
         voter = dict(zip([d[0] for d in cur.description], row))
-        return slip_fields(cfg, real, voter)
+        return {lang: slip_fields(cfg, real, voter, lang, is_ac) for lang in ("hi", "pa", "en")}
     except sqlite3.DatabaseError:
-        return []
+        return {}
 
 
 def _num(v) -> float:
@@ -422,6 +433,10 @@ def validate_form(f: dict) -> dict:
         out["valid_till"] = val["valid_till"]
     except E.BuildError as e:
         errors["validity"] = str(e)
+    try:
+        out["language"] = LG.language_of(f.get("language"))   # missing = Hindi
+    except ValueError:
+        errors["language"] = "Choose Hindi or Punjabi."
     if str(f.get("photo1_fit") or "fill") not in ("fill", "fit"):
         errors["photo1_fit"] = "Choose Fill or Fit."
     if str(f.get("slip_default_style") or "photo") not in ("photo", "details"):
@@ -495,6 +510,83 @@ def read_credentials_password(folder: Path, mobile: str | None = None) -> str | 
     return cred["password"]
 
 
+LOGIN_LOSS = "Workers will lose all Voted marks and added mobile numbers on their phones."
+
+
+class LoginChangeError(E.BuildError):
+    """The login or the dataset of an existing customer would change and nobody confirmed it."""
+
+    def __init__(self, message: str, changes: dict):
+        super().__init__(message)
+        self.changes = changes
+
+
+def file_dataset_id(path: Path) -> str:
+    """The dataset_id in a plain .db file, "" when it cannot be read. Quick, also for a big file."""
+    if not path.is_file():
+        return ""
+    try:
+        c = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+        try:
+            row = c.execute("SELECT value FROM app_meta WHERE key = 'dataset_id'").fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return ""
+    return str(row[0] or "").strip() if row else ""
+
+
+def current_dataset_id(dirs: Dirs, code: str) -> str:
+    """The dataset the customer's phones have: that of the last finished build. A failed build
+    leaves its new data.db in the customer folder, so that file is only the second choice."""
+    try:
+        last = json.loads((dirs.paths.releases / code / "last_build.json").read_text(encoding="utf-8-sig"))
+        found = str(last.get("dataset_id") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        found = ""
+    return found or file_dataset_id(dirs.customer(code) / "data.db")
+
+
+def last_version(dirs: Dirs, code: str) -> int:
+    """The highest version this customer has had: .build_number or an APK in releases/<CODE>, 0 = none."""
+    try:
+        n = int((dirs.customer(code) / ".build_number").read_text().strip())
+    except (OSError, ValueError):
+        n = 0
+    name = re.compile(rf"ElecSarthi_{re.escape(code)}_v(\d+)(_32bit)?\.apk", re.I)
+    found = [name.fullmatch(f.name) for f in (dirs.paths.releases / code).glob("*.apk")]
+    return max([n, *(int(m.group(1)) for m in found if m)])
+
+
+def existing_login(dirs: Dirs, form: dict, dataset_id: str = "") -> dict:
+    """What a build of this form does to a customer that is already there: `exists`,
+    `can_keep_password` (saved password for exactly this mobile number), `login_change` and
+    `dataset_change` ([dataset_id] of the uploaded file is not the customer's current one: the
+    phones erase the marks and numbers of another dataset; a new version keeps the same id).
+
+    The phones keep the "Voted" marks and added numbers in a file locked with mobile number +
+    password: with another login it cannot be opened and is erased. A customer without a saved
+    login counts as changed, because nothing shows that the login stays the same.
+    """
+    out = {"exists": False, "can_keep_password": False, "login_change": False,
+           "dataset_change": False, "current_dataset_id": ""}
+    code = str(form.get("code", "")).strip()
+    if not CODE_RE.match(code) or not dirs.customer(code).exists():
+        return out
+    out["exists"] = True
+    out["current_dataset_id"] = current_dataset_id(dirs, code)
+    out["dataset_change"] = bool(dataset_id) and dataset_id != out["current_dataset_id"]
+    try:
+        mobile = E.normalize_mobile(str(form.get("mobile", "")))
+    except ValueError:
+        return out      # not typed completely yet: validate_form refuses it anyway
+    saved = read_credentials_password(dirs.customer(code), mobile)
+    out["can_keep_password"] = bool(saved)
+    typed = str(form.get("password") or "").strip()
+    out["login_change"] = not saved or (not form.get("keep_password") and typed != saved)
+    return out
+
+
 def prepare_customer_folder(dirs: Dirs, form: dict, staging_id: str, overwrite: bool) -> dict:
     """Moves the staged uploads into customers\\<CODE>\\ and writes customer_input.json.
 
@@ -510,6 +602,10 @@ def prepare_customer_folder(dirs: Dirs, form: dict, staging_id: str, overwrite: 
     staged_db = stage / "data.db"
     if not staged_db.is_file():
         raise E.BuildError("Upload the customer's .db file first.")
+    changes = existing_login(dirs, form, file_dataset_id(staged_db))
+    if any(changes[k] and form.get("confirm_" + k) is not True for k in ("login_change", "dataset_change")):
+        raise LoginChangeError(LOGIN_LOSS + " Keep the existing password, mobile number and dataset, "
+                               "or tick the box under the warning to confirm.", changes)
     if folder.exists() and not overwrite:
         raise FileExistsError(code)
 
@@ -531,9 +627,19 @@ def prepare_customer_folder(dirs: Dirs, form: dict, staging_id: str, overwrite: 
     if not any(stage.glob("photo2.*")):
         raise E.BuildError("Choose Photo 2 (the login photo): it is required.")
 
+    # The saved login stays until the build writes the new one: if the build fails, the next try
+    # must still know which login the phones have.
+    old_login = folder / "credentials.txt"
+    old_login = old_login.read_bytes() if old_login.is_file() else None
+    # The version goes on (v1, v2, v3 ...), so no older APK is overwritten.
+    version = last_version(dirs, code)
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(parents=True)
+    if old_login is not None:
+        (folder / "credentials.txt").write_bytes(old_login)
+    if version:
+        (folder / ".build_number").write_text(str(version))
     shutil.move(str(staged_db), str(folder / "data.db"))
     apply_slip_texts(folder / "data.db", form.get("slip_header"), form.get("slip_footer"))
     names: dict[str, str] = {}
@@ -549,6 +655,7 @@ def prepare_customer_folder(dirs: Dirs, form: dict, staging_id: str, overwrite: 
         "password": password,
         "app_label": str(form.get("app_label") or "").strip(),
         "theme_color": v["theme_color"],
+        "language": v["language"],
     }
     for kind, key in (("slip_leader", "slip_leader_photo"), ("slip_symbol", "slip_symbol")):
         for cand in sorted(stage.glob(kind + ".*")):
@@ -558,7 +665,7 @@ def prepare_customer_folder(dirs: Dirs, form: dict, staging_id: str, overwrite: 
     for key in C.SLIP_TEXT_KEYS:
         text = str(form.get(key) or "")
         if text.strip():
-            data[key] = text.strip() if key != "slip_vote_time" else text
+            data[key] = text if key.startswith("slip_vote_time") else text.strip()
     if str(form.get("slip_default_style") or "photo") == "details":
         data["slip_default_style"] = "details"
     data["valid_until"] = v["valid_until"]   # the end date the page showed (23:59:59 IST)

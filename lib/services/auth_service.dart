@@ -73,6 +73,11 @@ class AuthService {
   /// salt) and kept in the Keystore the same way; logout deletes it.
   final NumberStore? numbers;
 
+  /// Called after the numbers store was opened (with its key) and before it is closed: the
+  /// "Voted" marks live in the same store.
+  Future<void> Function(Uint8List key)? onNumbersOpened;
+  void Function()? onNumbersClosed;
+
   static const _numbersKeyName = 'numbers_key';
   static const _keyName = 'db_key';
   static const _datasetKey = 'db_dataset_id';
@@ -181,6 +186,7 @@ class AuthService {
 
   /// Closes the database and deletes the saved key.
   Future<void> logout() async {
+    onNumbersClosed?.call();
     await numbers?.close();
     await repository.close();
     await _forgetSession();
@@ -193,12 +199,14 @@ class AuthService {
     if (n == null || key.isEmpty) return;
     try {
       await n.open(key: key, datasetId: customer.datasetId);
+      await onNumbersOpened?.call(key);
     } catch (_) {
       // Unreadable numbers store: the app works without it.
     }
   }
 
   Future<void> _forgetSession() async {
+    onNumbersClosed?.call();
     await numbers?.close();
     await store.delete(_numbersKeyName);
     await store.delete(_keyName);

@@ -8,11 +8,27 @@ mobile number and password. Everything is built on this Windows PC with one comm
 
 1. Put all Excel or CSV files of the AC in one folder (the Vidhan Sabha Excel with ACNO, PARTNO, SRNO, VID, MVNAME ..., or the columns of the ward Excel).
 2. `py -3 tools/ac_to_db.py --ac 40 --name "अमरोहा" D:\AC40` -> `UP-VS-2027-AC-040_v1.db` and an `_issues.csv`.
-   Election name, slip header and dataset prefix are at the top of `ac_to_db.py`.
+   The state is Uttar Pradesh unless you say so: `--state UK` (Uttarakhand, Hindi) or `--state PB` (Punjab,
+   Punjabi). It is part of the dataset id, so AC 40 of UP and AC 40 of Punjab are never mixed up.
+   Election names, slip header and dataset prefixes are at the top of `ac_to_db.py`.
 3. Upload that `.db` in the web builder and generate the APK as usual.
 
 Use the `--version 2` option for corrected data. The APK is about 40 MB for 5 lakh voters. The phone needs
 about 3-4 times that free (the app makes its search indexes once, at the first login).
+
+## App language: English + Hindi, or English + Punjabi
+
+Every app shows English and ONE mother tongue. Choose it in the web builder ("App language", preselected from
+the names in the `.db`, with a warning when your choice does not match) or as `"language": "hi"` or `"pa"` in
+`customer_input.json`. Without it the app is Hindi, so old customer folders keep working.
+
+- For Punjab the `*_hi` columns hold the names in Punjabi letters (Gurmukhi); the column names do not change.
+  Ward: `py -3 tools/excel_to_db.py Ward.xlsx --lang pa`. AC: `ac_to_db.py --state PB`.
+- The build puts the labels and the gender / relation words of the chosen language into the encrypted copy. Your
+  own `data.db` is not changed.
+- Optional Excel column for the booth name in English: `Polling Station English` (`polling_station_en` in the file).
+  It is printed on English slips; without it they show the booth name you have.
+- The worker chooses the **slip language** on the slip screen or in the printer settings (mother tongue at first).
 
 ## New PC? Start here
 
@@ -31,6 +47,7 @@ Instead of editing JSON files, you can use one local web page.
 3. Fill the form:
    - **Name, code, app label.** The code is filled from the name (letters, numbers, `_`) and
      can be edited. A long app label shows a warning.
+   - **App language.** English + Hindi or English + Punjabi (see "App language" above).
    - **Login.** A strong password is generated for you (**Generate new** makes another;
      **Show** reveals it; you may type your own: 10+ characters, letters and numbers).
    - **Look.** Two photos and a colour:
@@ -57,9 +74,26 @@ Instead of editing JSON files, you can use one local web page.
    buttons**. Both are also saved as before (`customers\<CODE>\credentials.txt`,
    `releases\<CODE>\`).
 
-If the customer code already exists the page asks **"Customer exists - overwrite and
-rebuild?"**. For an update, tick **"Keep this customer's existing password"** (shown only when
-a saved login exists for that mobile number) so the login does not change.
+**Rebuilding an existing customer.** The page notices that the customer code exists and asks **"Customer exists -
+overwrite and rebuild?"** before it builds.
+
+- When the mobile number is the saved one, **"Keep this customer's existing password"** is ticked by itself. Leave it:
+  the workers log in once with the same password, and their "Voted" marks and added mobile numbers stay.
+- If you untick it, use another password or change the mobile number, a red warning appears: **"Workers will lose all
+  Voted marks and added mobile numbers on their phones."** Generate works only after you tick **"I understand, build
+  it anyway"**. The page does not tick "Keep ..." again for that customer after you unticked it. Typing exactly
+  the old password is no change, so there is no warning.
+- The same red warning appears when the uploaded file is **another dataset** (another `dataset_id`, for example another
+  ward or AC) than the customer has now: the app erases marks and numbers of another dataset. A **new version of the
+  same dataset** (same `dataset_id`, `--version 2`) gives no warning. "Now" means the last finished build. For another
+  ward or AC it is usually better to use another customer code.
+- The version goes on: v1, v2, v3 ... If `.build_number` is missing or too low, the page continues after the highest
+  APK in `releases\<CODE>\`, so an older APK is never overwritten.
+- The builder itself checks this too, not only the page. If a customer folder has no saved login
+  (`credentials.txt`), it cannot know that the login stays the same, so it warns as well.
+- `build_customer.ps1` on the command line does **not** ask: `-GeneratePassword`, or another `password` or `mobile` in
+  `customer_input.json`, or another dataset in `data.db`, has the same effect on the phones. It also counts only with
+  `.build_number`, without looking into `releases\`.
 
 Safety of the page itself:
 
@@ -132,6 +166,8 @@ customers\
 | `slip_party`, `slip_election`, `slip_leader_name`, `slip_vote_time`, `slip_title`, `slip_footer` | no | The slip design texts (see "Slip design" below). Empty or missing = that part is left off the slip. `slip_title` defaults to `Voter Slip`; `slip_vote_time` may have two lines (`\n`). |
 | `slip_leader_photo`, `slip_symbol` | no | PNG or JPG inside the customer folder: the leader photo (max 800 px, about 200 KB) and the party symbol (max 600 px, about 150 KB). Checked by content, GPS/EXIF removed. |
 | `validity_months` or `valid_until` | **yes** (one of them) | How long the app works: `validity_months` = 1, 2, 3, 6 ... calendar months from today (IST), or `valid_until` = the last valid day as `YYYY-MM-DD` (today or later, at most 5 years). The app stops at **23:59:59 IST** on that day. Without either, the build stops. See "Validity and renewal" below. |
+| `language` | no | The mother tongue of the app: `"hi"` (default) or `"pa"`. English is always there. |
+| `slip_party_en`, `slip_election_en`, `slip_leader_name_en`, `slip_vote_time_en`, `slip_title_en`, `slip_footer_en` | no | The same slip texts for the English slip. Empty = the text without `_en` is printed. |
 | `theme_color` | no | Hex colour, e.g. `#FF9933`. Missing = default indigo `#3949AB`. A wrong value (e.g. `blue`) stops the build. |
 
 ### data.db (one ward)
@@ -254,7 +290,8 @@ If a build is ever interrupted (power cut, Ctrl+C): `.\tools\build_customer.ps1 
 
 The summary prints the mobile number and password, and they are saved in
 `customers\<CODE>\credentials.txt`. To force a brand-new password:
-`.\tools\build_customer.ps1 -Customer RAMKUMAR -GeneratePassword`.
+`.\tools\build_customer.ps1 -Customer RAMKUMAR -GeneratePassword` (the workers then lose their "Voted" marks and
+added mobile numbers).
 
 ## Slip design and printing slips
 
@@ -275,6 +312,12 @@ uploaded `.db` file exactly as the printer will print it (pure black and white, 
 Party name, constituency and footer are prefilled from the data (`slip_header`, `dataset_name`,
 `slip_footer`) when it has them. Everything is optional; without any of it the slip shows the dataset's
 `slip_header` / `slip_footer` and the voter fields, as before.
+
+**Two slip languages.** The texts you type are the mother tongue texts. Open **English versions** to add English
+ones; an empty box prints the mother tongue text. The preview has a switch for the language. The standard title,
+"चुनाव चिन्ह" / "ਚੋਣ ਨਿਸ਼ਾਨ" / "Election Symbol" and all field labels follow the slip language by themselves.
+Customers built before this change printed English labels; after a rebuild their slips start in Hindi, and the
+worker can switch to English once (the app remembers it).
 
 ### Printing slips
 
@@ -318,6 +361,29 @@ printer, the method that worked and how the last connection went. If printing st
 whole screen.
 
 Nothing is written to a file when printing over Bluetooth: the slip is drawn in memory and sent to the printer.
+
+## "Voted" marks and booth results
+
+**Marking.** Every voter card, the voter page and the slip screen have a **Mark as voted** button. A marked voter
+shows a solid green **✓ Voted** and a green edge. Tapping it again removes the mark (the app asks first). Printing
+never marks anybody; after a print the message offers **Mark voted**.
+
+**Booth results** (button next to Filters): the total, and for every booth marked / all voters, the percentage and a
+bar, by booth number or most votes. It is the workers' own count, not an official result.
+
+**Several phones.** There is no internet in the app, so the phones exchange a WhatsApp message:
+
+1. Worker: Booth results > **Send my report** > name (only once) > choose the candidate's chat.
+2. Candidate: press and hold that message in WhatsApp > **Copy** > Booth results > **Add a report**.
+
+The message is encrypted and works only in this customer's app with the same login. It holds only that phone's own
+marks. A voter marked on two phones counts once. A newer report replaces the older one of the same phone. Reports are
+refused when they are damaged, incomplete, from another customer or from another version of the voter data: **give all
+phones the same APK, and send new reports after a data update.**
+
+Marks stay on the phone after logout, restart and a new APK (after a data update they are found again by voter ID).
+They are **lost** when the customer's password or login mobile number is changed (the web builder warns you), when the app is uninstalled, or when the validity ends:
+renew before voting day, not after it.
 
 ## 4. Updating a customer (new data, new logo, new colour)
 
@@ -396,7 +462,7 @@ What the app does (trusted time, checked at every start, login and resume and ev
 |---|---|---|
 | "Automatic date & time" is OFF | Block screen "Automatic date & time चालू करें / Turn on ..." with a button to the date settings; unlocks by itself when it is on | kept |
 | Phone clock more than 24 h behind the latest time the app has seen, or earlier than `built_at` | Block screen "Phone date/time is incorrect" with the same button; unlocks by itself when the time is right | kept |
-| Past `expires_at` | The copied encrypted database, the added mobile numbers and WhatsApp markers, the saved keys and temp files are **deleted** on that phone, an "expired" flag is set (this install never copies the data out of the APK again) and only the expired screen is shown (photo, "इस ऐप की वैधता समाप्त हो गई है / This app's validity has expired", the date, "Contact your provider") | **deleted** |
+| Past `expires_at` | The copied encrypted database, the added mobile numbers, WhatsApp markers and "Voted" marks, the saved keys and temp files are **deleted** on that phone, an "expired" flag is set (this install never copies the data out of the APK again) and only the expired screen is shown (photo, "इस ऐप की वैधता समाप्त हो गई है / This app's validity has expired", the date, "Contact your provider") | **deleted** |
 | Before the end date | **Nothing.** No banner, no "valid till" and no warning anywhere in the app. | kept |
 
 The phone must have a correct "Automatic date & time" (network time). A build PC clock that is wrong by

@@ -11,6 +11,7 @@ import '../models/dataset_info.dart';
 import '../models/dataset_meta.dart';
 import '../models/voter.dart';
 import '../models/ward_schema.dart';
+import 'booths.dart';
 import 'compact_queries.dart';
 import 'key_derivation.dart';
 import 'search_keys.dart';
@@ -343,6 +344,7 @@ class VoterRepository {
     _compact = null;
     _idHits.clear();
     _addedDirty = true;
+    _booths = null;
     if (db != null && db.isOpen) await db.close();
   }
 
@@ -456,6 +458,7 @@ class VoterRepository {
         columnName: name,
         label: label.isEmpty ? name : label,
         slipLabel: '${r['slip_label'] ?? ''}'.trim(),
+        slipLabelMt: '${r['slip_label_mt'] ?? ''}'.trim(),
         showInList: _flag(r['show_in_list']),
         showInDetail: _flag(r['show_in_detail']),
         searchable: _flag(r['searchable']),
@@ -642,8 +645,7 @@ class VoterRepository {
       String? keyEn,
       List<String>? exact,
       List<Object?>? exactArgs}) {
-    final words = text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-    for (final w in words) {
+    for (final w in searchWords(text)) {
       if (house && _houseLike.hasMatch(w)) {
         if (serial) {
           clauses.add("(house_no = ? OR house_no GLOB ? OR serial_no = ?)");
@@ -659,7 +661,7 @@ class VoterRepository {
       final e =
           '(${where.map((c) => "${_q(c)} LIKE ? ESCAPE '\\'").join(' OR ')})';
       final eArgs = List<Object?>.filled(where.length, '%${_escapeLike(w)}%');
-      final keyCol = hasDevanagari(w) ? keyHi : keyEn;
+      final keyCol = hasIndic(w) ? keyHi : keyEn;
       final key = keyCol == null ? '' : keyForWord(w);
       if (keyCol != null && key.length >= minSimilarKeyLength(w)) {
         clauses.add("($e OR ${_q(keyCol)} LIKE ? ESCAPE '\\')");
@@ -674,7 +676,7 @@ class VoterRepository {
   }
 
   /// The searchable columns a [word] can match: a word with Latin letters or
-  /// digits cannot be in a Hindi (`*_hi`) column and a Devanagari word cannot be
+  /// digits cannot be in a mother tongue (`*_hi`) column and a Hindi / Punjabi word cannot be
   /// in an English one, so each word scans half of the columns.
   static List<String> _columnsFor(String word, List<String> searchable) {
     final latin = word.runes.every((r) => r < 0x0900);
@@ -903,6 +905,111 @@ class VoterRepository {
     final id = voter.text(fam);
     if (id.isEmpty) return [voter];
     return familyMembers(id);
+  }
+
+  // -------------------------------------------------- voted marks, booths
+
+  /// Changes when a voter can have another row number than before (the build writes `rows_id`).
+  /// Two phones with the same text have the same voters in the same rows.
+  String get dataFingerprint {
+    final id = (_meta.values['rows_id'] ?? '').trim();
+    return id.isNotEmpty
+        ? id
+        : [
+            _meta.datasetVersion,
+            _meta.voterCount,
+            _meta.values['created_on'] ?? ''
+          ].join('|');
+  }
+
+  /// The voters with one of these voter IDs (an ID can be there more than once).
+  Future<List<Voter>> votersById(List<String> voterIds) async {
+    final out = <Voter>[];
+    for (var i = 0; i < voterIds.length; i += 400) {
+      final ids = voterIds.sublist(i, i + 400 > voterIds.length ? voterIds.length : i + 400);
+      final marks = List.filled(ids.length, '?').join(',');
+      final rows = await _open.rawQuery(
+          _compact == null
+              ? 'SELECT rowid AS __rid, * FROM voters WHERE voter_id IN ($marks) ORDER BY rowid'
+              : 'SELECT id AS __rid, * FROM voters WHERE id IN '
+                  '(SELECT id FROM v WHERE voter_id IN ($marks)) ORDER BY id',
+          ids);
+      out.addAll(rows.map(_toVoter));
+    }
+    return out;
+  }
+
+  /// The voters at this place of the roll.
+  Future<List<Voter>> votersAt(String part, String serial) async {
+    final p = int.tryParse(part), s = int.tryParse(serial);
+    if (p == null || s == null) return [];
+    final rows = await _open.rawQuery(
+        _compact == null
+            ? 'SELECT rowid AS __rid, * FROM voters WHERE part_no = ? AND serial_no = ?'
+            : 'SELECT id AS __rid, * FROM voters WHERE id IN (SELECT id FROM v WHERE '
+                'place IN (SELECT id FROM p WHERE part_no = ?) AND serial_no = ? '
+                'AND id BETWEEN (SELECT min(first_id) FROM p WHERE part_no = ?) '
+                'AND (SELECT max(last_id) FROM p WHERE part_no = ?))',
+        _compact == null ? [p, s] : [p, s, p, p]);
+    return rows.map(_toVoter).toList();
+  }
+
+  Future<BoothIndex>? _booths;
+
+  /// The booths with their voters; computed once and kept while the data is open.
+  Future<BoothIndex> boothIndex() {
+    final db = _open;
+    return _booths ??= _readBooths(db).onError((Object e, StackTrace s) {
+      _booths = null; // try again next time
+      Error.throwWithStackTrace(e, s);
+    });
+  }
+
+  Future<BoothIndex> _readBooths(Database db) async {
+    int? number(Object? v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}'.trim());
+    final compact = _compact != null;
+    final names = {
+      for (final r in await db.rawQuery('SELECT ps_no, min(polling_station) AS name '
+          'FROM ${compact ? 'p' : 'voters'} GROUP BY ps_no'))
+        number(r['ps_no']): '${r['name'] ?? ''}'.trim()
+    };
+    if (compact) {
+      // The list of places knows its first and last row. When the booths do not overlap (rows are
+      // in part order, so nearly always) the voters themselves need not be read at all.
+      final ranges = await db.rawQuery('SELECT ps_no, min(first_id) AS a, max(last_id) AS b '
+          'FROM p WHERE first_id IS NOT NULL GROUP BY ps_no ORDER BY a');
+      final runs = <({int first, int? number, int voters})>[];
+      var last = 0;
+      for (final r in ranges) {
+        final a = (r['a'] as num).toInt(), b = (r['b'] as num).toInt();
+        if (a != last + 1) break; // overlaps (or a gap): count voter by voter
+        runs.add((first: a, number: number(r['ps_no']), voters: b - a + 1));
+        last = b;
+      }
+      if (runs.isNotEmpty && runs.length == ranges.length) {
+        return BoothIndex.of(runs, names, last);
+      }
+    }
+    // Every row where the booth changes, in one pass over the voters.
+    final source = compact
+        ? 'SELECT v.id AS id, p.ps_no AS b FROM v CROSS JOIN p ON p.id = v.place'
+        : 'SELECT rowid AS id, ps_no AS b FROM voters';
+    final changes = await db.rawQuery('SELECT id, b, n FROM (SELECT id, b, '
+        'lag(b, 1, -1) OVER w AS before, row_number() OVER w AS n '
+        'FROM ($source) WINDOW w AS (ORDER BY id)) WHERE b IS NOT before');
+    final size = (await db.rawQuery('SELECT count(*) AS n, max(${compact ? 'id' : 'rowid'}) AS last '
+            'FROM ${compact ? 'v' : 'voters'}'))
+        .first;
+    final total = (size['n'] as num?)?.toInt() ?? 0;
+    return BoothIndex.of([
+      for (final (i, r) in changes.indexed)
+        (
+          first: (r['id'] as num).toInt(),
+          number: number(r['b']),
+          voters: (i + 1 < changes.length ? (changes[i + 1]['n'] as num).toInt() : total + 1) -
+              (r['n'] as num).toInt(),
+        )
+    ], names, (size['last'] as num?)?.toInt() ?? 0);
   }
 
   Voter _toVoter(Map<String, Object?> row) {

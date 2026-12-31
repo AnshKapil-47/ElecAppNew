@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_text.dart';
 import '../models/slip_design.dart';
 import '../services/app_services.dart';
 import '../services/bluetooth_printer.dart';
@@ -28,7 +29,8 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
     with WidgetsBindingObserver {
   PrinterSettings _settings = const PrinterSettings();
   SlipStyle _style = SlipStyle.photo;
-  VoiceLanguage _voiceLang = VoiceLanguage.hindi;
+  SlipLanguage _language = SlipLanguage.motherTongue;
+  VoiceLanguage _voiceLang = VoiceLanguage.native;
   bool _fuzzy = true;
   bool _preferOffline = false;
   bool _supported = true;
@@ -85,6 +87,7 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
     final saved = await s.printerSettings.load();
     if (!mounted) return;
     final style = await s.printerSettings.loadStyle(s.slipDesign.defaultStyle);
+    final language = await s.printerSettings.loadLanguage();
     if (!mounted) return;
     final lang = await s.searchSettings.loadLanguage();
     final fuzzy = await s.searchSettings.loadFuzzy();
@@ -94,6 +97,7 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
       _preferOffline = offline;
       _settings = saved;
       _style = style;
+      _language = language;
       _voiceLang = lang;
       _fuzzy = fuzzy;
     });
@@ -208,26 +212,44 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
 
   SlipData _sample(AppServices s) {
     final d = s.slipDesign;
+    final t = d.textsIn(_language);
+    final own = tr.sampleSlipLabels;
     return SlipData(
-      party: d.party,
-      election: d.election,
-      leaderName: d.leaderName,
-      voteTime: d.voteTime,
-      title: d.title,
-      footer: d.footer,
+      party: t.party,
+      election: t.election,
+      leaderName: t.leaderName,
+      voteTime: t.voteTime,
+      title: t.title,
+      symbolCaption: _language.texts.symbolCaption,
+      footer: t.footer,
       leaderPhoto: d.leaderPhoto,
       symbol: d.symbol,
       rowId: 0,
-      fields: const [
-        SlipField('Voter Serial No', '25'),
-        SlipField('Ward No', '1'),
-        SlipField('Id Card', 'ABC1234567'),
-        SlipField('Name', 'नमूना मतदाता (SAMPLE VOTER)'),
-        SlipField('Relative Name', 'पति: SAMPLE RELATIVE WITH A LONG NAME'),
-        SlipField('Age', '42'),
-        SlipField('Gender', 'Female'),
-        SlipField('Booth No', '7'),
-        SlipField('Booth Address', 'Government School, Sector 22'),
+      fields: [
+        for (final (column, label, value, native) in [
+          ('serial_no', 'Voter Serial No', '25', '25'),
+          ('ward_no', 'Ward No', '1', '1'),
+          ('voter_id', 'Id Card', 'ABC1234567', 'ABC1234567'),
+          ('name_hi', 'Name', 'SAMPLE VOTER', tr.sampleVoter),
+          (
+            'relative_name_hi',
+            'Relative Name',
+            'SAMPLE RELATIVE WITH A LONG NAME',
+            tr.sampleRelative
+          ),
+          ('age', 'Age', '42', '42'),
+          ('gender_en', 'Sex', 'Female', tr.genderFemale),
+          ('ps_no', 'Booth No', '7', '7'),
+          (
+            'polling_station',
+            'Booth',
+            'Government School, Sector 22',
+            tr.sampleBooth
+          ),
+        ])
+          _language == SlipLanguage.english
+              ? SlipField(label, value)
+              : SlipField(own[column]!, native),
       ],
     );
   }
@@ -562,6 +584,22 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
                 s.printerSettings.saveStyle(v);
               },
             ),
+            const SizedBox(height: 16),
+            Text('Slip language', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+              'Used for every slip: Bluetooth, PDF, Share and WhatsApp.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            SlipLanguageToggle(
+              key: const ValueKey('default-slip-language'),
+              value: _language,
+              onChanged: (v) {
+                setState(() => _language = v);
+                s.printerSettings.saveLanguage(v);
+              },
+            ),
             const Divider(height: 32),
             Text('Search', style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
@@ -573,9 +611,12 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
             SegmentedButton<VoiceLanguage>(
               key: const ValueKey('voice-language-setting'),
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: VoiceLanguage.hindi, label: Text('हिंदी')),
+              segments: [
                 ButtonSegment(
+                  value: VoiceLanguage.native,
+                  label: Text(tr.nativeName),
+                ),
+                const ButtonSegment(
                   value: VoiceLanguage.english,
                   label: Text('English'),
                 ),
@@ -604,8 +645,8 @@ class _PrinterSetupScreenState extends State<PrinterSetupScreen>
               key: const ValueKey('fuzzy-switch'),
               contentPadding: EdgeInsets.zero,
               title: const Text('Similar-sounding names'),
-              subtitle: const Text(
-                'Also find सुनिल when you type सुनील, Suneel for Sunil. Exact matches come first.',
+              subtitle: Text(
+                'Also find ${tr.similarExample} when you type ${tr.similarTyped}, Suneel for Sunil. Exact matches come first.',
               ),
               value: _fuzzy,
               onChanged: (v) {

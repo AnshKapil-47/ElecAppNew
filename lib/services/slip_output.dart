@@ -19,12 +19,16 @@ class SlipImage {
 /// (An interface so tests can replace the platform parts.)
 abstract class SlipOutput {
   /// Opens the print dialog. [build] makes the PDF for the paper size the user
-  /// picks (it may be called again if they change it).
-  Future<void> printPdf(Future<Uint8List> Function(PdfPageFormat format) build,
+  /// picks (it may be called again if they change it). True when it was printed (or saved as
+  /// PDF), false when the worker closed the dialog.
+  Future<bool> printPdf(Future<Uint8List> Function(PdfPageFormat format) build,
       {required String name});
 
   /// Opens the share sheet (WhatsApp, …) with the slip PNGs attached.
   Future<void> shareImages(List<SlipImage> images);
+
+  /// Opens the share sheet with a text (the booth report).
+  Future<void> shareText(String text);
 
   /// Deletes slip PNGs left in the temp folder by earlier shares.
   Future<void> cleanUp();
@@ -63,10 +67,9 @@ class PlatformSlipOutput implements SlipOutput {
   }
 
   @override
-  Future<void> printPdf(Future<Uint8List> Function(PdfPageFormat format) build,
-      {required String name}) async {
-    await Printing.layoutPdf(onLayout: build, name: name);
-  }
+  Future<bool> printPdf(Future<Uint8List> Function(PdfPageFormat format) build,
+          {required String name}) =>
+      Printing.layoutPdf(onLayout: build, name: name);
 
   /// Saves the PNGs into a temp folder (replacing earlier ones) and returns
   /// their paths.
@@ -94,6 +97,11 @@ class PlatformSlipOutput implements SlipOutput {
       // right after sharing, even when sharing failed.
       _cleanupTimer = Timer(shareGrace, cleanUp);
     }
+  }
+
+  @override
+  Future<void> shareText(String text) async {
+    await SharePlus.instance.share(ShareParams(text: text));
   }
 
   @override

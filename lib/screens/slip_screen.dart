@@ -12,12 +12,13 @@ import '../services/slip_output.dart';
 import '../services/slip_pdf.dart';
 import '../widgets/slip_style_toggle.dart';
 import '../widgets/slip_widget.dart';
+import '../widgets/voted_button.dart';
 import 'printer_setup_screen.dart';
 
 /// Preview of one or more voter slips, with Bluetooth Print, Print and Share.
 ///
 /// Each slip is a [SlipWidget]; printing/sharing first captures every slip as an
-/// image (so Hindi is rendered by Flutter, never drawn into the PDF as text).
+/// image (so Hindi and Punjabi are rendered by Flutter, never drawn into the PDF as text).
 class SlipScreen extends StatefulWidget {
   const SlipScreen({super.key, required this.voters, this.autoPrint = false});
 
@@ -38,9 +39,10 @@ class _SlipScreenState extends State<SlipScreen> {
       List.generate(widget.voters.length, (_) => GlobalKey());
   late final List<GlobalKey> _symbolKeys =
       List.generate(widget.voters.length, (_) => GlobalKey());
-  late final List<SlipData> _slips;
+  late List<SlipData> _slips;
   PrinterSettings _settings = const PrinterSettings();
   SlipStyle _style = SlipStyle.photo;
+  SlipLanguage _language = SlipLanguage.motherTongue;
   bool _styleLoaded = false;
   bool _started = false;
   String? _busy; // what we are doing, or null
@@ -53,25 +55,37 @@ class _SlipScreenState extends State<SlipScreen> {
     if (_started) return;
     _started = true;
     final s = AppScope.of(context);
-    _slips = [
-      for (final v in widget.voters)
-        SlipData.of(s.repository, v, design: s.slipDesign)
-    ];
+    _slips = _build(s);
     // Decode the slip images now so a slip is never captured before they are ready.
     _precache(context);
     _style = s.slipDesign.defaultStyle;
     _loadPrefs(s);
   }
 
-  Future<void> _loadPrefs(AppServices s) async {
+  /// The slips in the chosen language.
+  List<SlipData> _build(AppServices s) => [
+        for (final v in widget.voters)
+          SlipData.of(s.repository, v, design: s.slipDesign, language: _language)
+      ];
+
+  /// Printer, slip style and slip language as saved on this phone.
+  Future<void> _loadSaved(AppServices s) async {
     final v = await s.printerSettings.load();
     final style = await s.printerSettings.loadStyle(s.slipDesign.defaultStyle);
+    final language = await s.printerSettings.loadLanguage();
     if (!mounted) return;
     setState(() {
       _settings = v;
       _style = style;
+      _language = language;
+      _slips = _build(s);
       _styleLoaded = true;
     });
+  }
+
+  Future<void> _loadPrefs(AppServices s) async {
+    await _loadSaved(s);
+    if (!mounted) return;
     if (widget.autoPrint) {
       await WidgetsBinding.instance.endOfFrame; // lay out at the printer's width first
       if (mounted && _hasContent && await _printMain() && mounted) {
@@ -83,6 +97,15 @@ class _SlipScreenState extends State<SlipScreen> {
   void _setStyle(SlipStyle v) {
     setState(() => _style = v);
     AppScope.of(context).printerSettings.saveStyle(v); // remembered on this device
+  }
+
+  void _setLanguage(SlipLanguage v) {
+    final s = AppScope.of(context);
+    setState(() {
+      _language = v;
+      _slips = _build(s);
+    });
+    s.printerSettings.saveLanguage(v);
   }
 
   bool get _full => _style == SlipStyle.photo;
@@ -146,12 +169,28 @@ class _SlipScreenState extends State<SlipScreen> {
               : null));
   }
 
+  /// The message after a successful print, with a one-tap "Mark voted" (printing itself never
+  /// marks anybody).
+  void _printed(String message) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          key: const ValueKey('printed'),
+          content: Text(message),
+          duration: const Duration(seconds: 10),
+          persist: false, // closes by itself although it has a button
+          action: markVotedAction(
+              messenger, AppScope.of(context).voted, widget.voters)));
+  }
+
   Future<void> _print() => _run('print', (s) async {
         final pngs = [for (final i in await _captureAll()) i.png];
-        await s.slipOutput.printPdf(
+        final done = await s.slipOutput.printPdf(
           (format) => buildSlipsPdfInBackground(pngs, format),
           name: pngs.length == 1 ? 'Voter slip' : '${pngs.length} voter slips',
         );
+        if (done && mounted) _printed('Printed or saved as PDF.');
       });
 
   Future<void> _share() => _run('share', (s) async {
@@ -159,11 +198,10 @@ class _SlipScreenState extends State<SlipScreen> {
       });
 
   Future<void> _openSetup() async {
-    final store = AppScope.of(context).printerSettings;
+    final s = AppScope.of(context);
     await Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => const PrinterSetupScreen()));
-    final v = await store.load();
-    if (mounted) setState(() => _settings = v);
+    if (mounted) await _loadSaved(s); // style and language can be changed there too
   }
 
   /// The main Print button: prints straight to the selected Bluetooth printer. With a saved printer it
@@ -207,7 +245,7 @@ class _SlipScreenState extends State<SlipScreen> {
         final fresh = await s.printerSettings.load(); // remembers the connection method
         if (mounted) {
           setState(() => _settings = fresh);
-          _snack(msg);
+          _printed(msg);
         }
       } on BluetoothPrintException catch (e) {
         if (!mounted) return;
@@ -228,7 +266,7 @@ class _SlipScreenState extends State<SlipScreen> {
               sent = true;
               if (mounted) {
                 setState(() => _settings = compat);
-                _snack('$msg Compatibility mode worked and is now on.');
+                _printed('$msg Compatibility mode worked and is now on.');
               }
             } on BluetoothPrintException catch (e2) {
               if (mounted) _snack(e2.fullMessage, help: true);
@@ -350,6 +388,22 @@ class _SlipScreenState extends State<SlipScreen> {
                       enabled: !busy && _styleLoaded,
                       onChanged: _setStyle,
                     ),
+                  ),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SlipLanguageToggle(
+                      key: const ValueKey('slip-language'),
+                      value: _language,
+                      enabled: !busy && _styleLoaded,
+                      onChanged: _setLanguage,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    key: const ValueKey('slip-voted'),
+                    width: double.infinity,
+                    child: VotedButton(voters: widget.voters),
                   ),
                   const SizedBox(height: 8),
                   SizedBox(

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 
+import '../l10n/app_text.dart';
 import '../models/customer_config.dart';
 import '../models/slip_design.dart';
 import 'bluetooth_printer.dart';
@@ -13,6 +14,7 @@ import 'mobile_numbers.dart';
 import 'secure_store.dart';
 import 'slip_output.dart';
 import 'validity_guard.dart';
+import 'voted_marks.dart';
 import 'voice_input.dart';
 import 'voter_repository.dart';
 import 'whatsapp.dart';
@@ -48,6 +50,10 @@ class AppServices {
        numberStore = numberStore ?? MemoryNumberStore(),
        whatsapp = whatsapp ?? WhatsAppService() {
     mobiles = MobileNumbers(repository, this.numberStore);
+    voted = VotedMarks(repository, this.numberStore);
+    auth
+      ..onNumbersOpened = voted.load
+      ..onNumbersClosed = voted.clear;
     validity = ValidityGuard(
       customer: customer,
       store: validityStore ?? MemorySecureStore(),
@@ -58,7 +64,7 @@ class AppServices {
   }
 
   /// The validity ran out: delete the copied encrypted database, the local store (added numbers,
-  /// WhatsApp markers), the saved keys and the temp files.
+  /// WhatsApp markers, "Voted" marks, reports), the saved keys and the temp files.
   Future<void> _expireAll() async {
     await auth.logout(); // closes the database and the numbers store, deletes the saved keys
     await numberStore.deleteAll();
@@ -78,6 +84,7 @@ class AppServices {
       );
     }
     final customer = CustomerConfig.fromJsonString(json);
+    tr = textFor(customer.language); // one APK = English + one mother tongue
     // The logo is decoration: a missing or unreadable file never stops the app.
     Uint8List? logo;
     final logoName = customer.logo;
@@ -183,6 +190,9 @@ class AppServices {
   /// the lookups that combine them with the dataset's own numbers.
   final NumberStore numberStore;
   late final MobileNumbers mobiles;
+
+  /// Who is marked as "Voted" on this phone, and the reports of other phones.
+  late final VotedMarks voted;
 
   /// Opens WhatsApp with a slip (the worker taps Send).
   final WhatsAppService whatsapp;

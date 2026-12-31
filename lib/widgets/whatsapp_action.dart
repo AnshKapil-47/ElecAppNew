@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
+import '../models/slip_design.dart';
 import '../models/voter.dart';
 import '../services/app_services.dart';
 import '../services/slip_capture.dart';
@@ -24,7 +25,7 @@ String whatsAppSlipText(SlipData slip) {
 
 /// The text slip typed into the chat: header (party / election), every
 /// printable field as `*Label* : value` (WhatsApp bold), then the footer.
-/// Text is exactly what the app shows (Hindi stays Hindi). A `*` in a value is
+/// Text is exactly what the app shows (Hindi stays Hindi, Punjabi stays Punjabi). A `*` in a value is
 /// dropped so it cannot break the bold marks.
 String whatsAppTextSlip(SlipData slip) {
   String clean(String t) => t.replaceAll('*', '').trim();
@@ -43,14 +44,16 @@ String whatsAppTextSlip(SlipData slip) {
   return lines.join('\n');
 }
 
-/// Draws the slip of [voter] off screen (the same widget as the slip screen) and
+/// Draws the slip of [voter] in [language] off screen (the same widget as the slip screen) and
 /// returns the share-quality PNG (1152 px wide).
-Future<Uint8List> renderSlipPng(BuildContext context, Voter voter) async {
+Future<Uint8List> renderSlipPng(
+    BuildContext context, Voter voter, SlipLanguage language) async {
   final s = AppScope.of(context);
   final settings = await s.printerSettings.load();
   if (!context.mounted) throw StateError('The screen was closed.');
   final width = settings.dots.toDouble();
-  final data = SlipData.of(s.repository, voter, design: s.slipDesign);
+  final data =
+      SlipData.of(s.repository, voter, design: s.slipDesign, language: language);
   final key = GlobalKey();
   for (final bytes in [s.slipDesign.leaderPhoto, s.slipDesign.symbol]) {
     if (bytes != null) {
@@ -142,10 +145,14 @@ String? whatsAppOutcomeMessage(WhatsAppOutcome outcome, String mobile10) =>
       WhatsAppOutcome.failed => 'Could not open WhatsApp.',
     };
 
-/// The greeting of this dataset (`app_meta` `whatsapp_greeting`) or the default.
-String whatsAppGreeting(AppServices s) {
-  final g = s.repository.meta.whatsappGreeting;
-  return g.isEmpty ? defaultWhatsAppGreeting : g;
+/// The greeting of this dataset (`app_meta` `whatsapp_greeting`, for English slips
+/// `whatsapp_greeting_en`) or the default of that language.
+String whatsAppGreeting(AppServices s, SlipLanguage language) {
+  final meta = s.repository.meta;
+  final g = language == SlipLanguage.english
+      ? meta.whatsappGreetingEn
+      : meta.whatsappGreeting;
+  return g.isEmpty ? language.texts.greeting : g;
 }
 
 /// Opens WhatsApp for the voter with [mobile10] (the worker taps Send; nothing
@@ -165,18 +172,20 @@ Future<bool> sendWhatsAppSlip(
   if (s.whatsapp.busy) return false;
   try {
     messenger.hideCurrentSnackBar();
-    final slip = SlipData.of(s.repository, voter, design: s.slipDesign);
+    final language = await s.printerSettings.loadLanguage();
+    final slip = SlipData.of(s.repository, voter,
+        design: s.slipDesign, language: language);
     final opened = await s.mobiles.chatOpened(mobile10);
     if (!context.mounted) return false;
     final outcome = await s.whatsapp.startSlip(
       rowId: voter.rowId,
       mobile10: mobile10,
       textSlip: whatsAppTextSlip(slip),
-      greeting: whatsAppGreeting(s),
+      greeting: whatsAppGreeting(s, language),
       chatOpened: opened,
       renderImage: () async {
         if (!context.mounted) throw StateError('The screen was closed.');
-        return renderSlipPng(context, voter);
+        return renderSlipPng(context, voter, language);
       },
       choose: (installed) async =>
           context.mounted ? askWhichWhatsApp(context, installed) : null,
@@ -215,13 +224,15 @@ Future<void> sendWhatsAppSlipImage(
   if (s.whatsapp.busy) return;
   try {
     messenger.hideCurrentSnackBar();
+    final language = await s.printerSettings.loadLanguage();
     final outcome = await s.whatsapp.sendImageNow(
       rowId: voter.rowId,
       mobile10: mobile10,
-      textSlip: whatsAppSlipText(SlipData.of(s.repository, voter, design: s.slipDesign)),
+      textSlip: whatsAppSlipText(SlipData.of(s.repository, voter,
+          design: s.slipDesign, language: language)),
       renderImage: () async {
         if (!context.mounted) throw StateError('The screen was closed.');
-        return renderSlipPng(context, voter);
+        return renderSlipPng(context, voter, language);
       },
       choose: (installed) async =>
           context.mounted ? askWhichWhatsApp(context, installed) : null,

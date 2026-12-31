@@ -1,11 +1,13 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 
+import '../l10n/app_text.dart';
 import '../models/voter.dart';
 import '../services/app_services.dart';
 import '../services/mobile_numbers.dart';
 import '../widgets/branding.dart';
 import '../widgets/mobile_dialog.dart';
+import '../widgets/voted_button.dart';
 import '../widgets/voter_tile.dart';
 import '../widgets/whatsapp_action.dart';
 import '../services/voter_repository.dart';
@@ -122,7 +124,7 @@ class _VoterDetailScreenState extends State<VoterDetailScreen> {
     final scheme = theme.colorScheme;
     final (first: title, second: subtitle) =
         voter.names(repo.titleColumn, repo.subtitleColumn);
-    // header = the voter's name and the relative's name only (Hindi + English)
+    // header = the voter's name and the relative's name only (mother tongue + English)
     final relHi = voter.text('relative_name_hi').trim();
     final relEn = voter.text('relative_name_en').trim();
     final familyColumn = repo.familyColumn;
@@ -219,6 +221,12 @@ class _VoterDetailScreenState extends State<VoterDetailScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  SizedBox(
+                    key: const ValueKey('detail-voted'),
+                    width: double.infinity,
+                    child: VotedButton(voters: [voter], height: 46),
+                  ),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
                       if (hasFamily) ...[
@@ -416,23 +424,11 @@ String _slash(String hi, String en) {
   return en.isEmpty || en == hi ? hi : '$hi / $en';
 }
 
-/// Labels of the optional columns (Vidhan Sabha files) when `app_config` has no
-/// row for them. Same texts as `OPTIONAL_FIELDS` in tools/ward_schema.py.
-const _extraLabels = {
-  'ac_name': 'विधानसभा',
-  'ps_address': 'मतदान केंद्र का पता',
-  'ward_name': 'वार्ड',
-  'post_office': 'डाकघर',
-  'panchayat': 'पंचायत',
-  'block': 'ब्लॉक',
-  'deleted': 'हटाया गया',
-};
-
 /// The detail screen's groups (Voter, Address, Booth). Empty values are left
 /// out, and so are fields whose `app_config` row has show_in_detail = 0.
 List<DetailGroup> detailGroups(VoterRepository repo, Voter v) {
   String label(String column) =>
-      repo.configOf(column)?.label ?? _extraLabels[column] ?? column;
+      repo.configOf(column)?.label ?? tr.extraLabels[column] ?? column;
   bool shown(String column) => repo.inDetail(column);
   final used = <String>{};
 
@@ -458,7 +454,7 @@ List<DetailGroup> detailGroups(VoterRepository repo, Voter v) {
     final who = _both(v.text('relative_name_hi'), v.text('relative_name_en'));
     final text = [rel, who].where((e) => e.isNotEmpty).join(' : ');
     if (text.isNotEmpty) {
-      voter.add((rel.isEmpty ? unknownRelationText : label('relation_type'), text));
+      voter.add((rel.isEmpty ? tr.unknownRelation : label('relation_type'), text));
     }
   }
   voter.addAll(plain(['age']));
@@ -475,10 +471,12 @@ List<DetailGroup> detailGroups(VoterRepository repo, Voter v) {
   ]);
 
   final booth = plain(['ac_name', 'ward_no', 'part_no', 'serial_no']);
-  used.addAll(['ps_no', 'polling_station']);
+  used.addAll(['ps_no', 'polling_station', 'polling_station_en']);
   if (shown('ps_no') || shown('polling_station')) {
-    final b = [v.text('ps_no').trim(), v.text('polling_station').trim()]
-        .where((e) => e.isNotEmpty)
+    final b = [
+      v.text('ps_no').trim(),
+      _both(v.text('polling_station'), v.text('polling_station_en'))
+    ].where((e) => e.isNotEmpty)
         .join(' — ');
     if (b.isNotEmpty) booth.add((label('polling_station'), b));
   }
@@ -493,9 +491,9 @@ List<DetailGroup> detailGroups(VoterRepository repo, Voter v) {
   ]);
 
   return [
-    if (voter.isNotEmpty) DetailGroup('मतदाता / Voter', voter),
-    if (address.isNotEmpty) DetailGroup('पता / Address', address),
-    if (booth.isNotEmpty) DetailGroup('मतदान केंद्र / Booth', booth),
+    if (voter.isNotEmpty) DetailGroup('${tr.groupVoter} / Voter', voter),
+    if (address.isNotEmpty) DetailGroup('${tr.groupAddress} / Address', address),
+    if (booth.isNotEmpty) DetailGroup('${tr.groupBooth} / Booth', booth),
     if (other.isNotEmpty) DetailGroup('Other', other),
   ];
 }

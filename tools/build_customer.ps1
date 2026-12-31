@@ -118,6 +118,7 @@ try {
     if ($GeneratePassword) { $toolArgs += '--generate-password' }
     $prepared = (Invoke-Tool $toolArgs) | ConvertFrom-Json
     foreach ($c in $prepared.checks) { Write-Host "    ok  $c" -ForegroundColor DarkGreen }
+    if ($prepared.language_warning) { Write-Host "    WARNING: $($prepared.language_warning)" -ForegroundColor Yellow }
 
     # ---- 6: build -------------------------------------------------------------
     $build = [int]$prepared.build_number
@@ -198,6 +199,8 @@ if ($ok) {
         app_label = $prepared.app_label; mobile = $prepared.mobile
         dataset_id = $prepared.dataset_id; dataset_name = $prepared.dataset_name
         dataset_version = $prepared.dataset_version; voters = $prepared.voters
+        language = $prepared.language; language_name = $prepared.language_name
+        language_warning = [string]$prepared.language_warning
         theme_color = $prepared.theme_color; build_number = $prepared.build_number; version_code = $prepared.version_code
         valid_until = $prepared.valid_until; valid_till = $prepared.valid_till
         expires_at = $prepared.expires_at; built_at = $prepared.built_at
@@ -223,6 +226,8 @@ if ($ok) {
     Write-Host ("Dataset name  : {0}" -f $prepared.dataset_name)
     Write-Host ("Voters        : {0:N0}" -f $prepared.voters)
     Write-Host ("Valid till    : {0}  (23:59:59 IST)" -f $prepared.valid_till)
+    Write-Host ("App language  : {0}" -f $prepared.language_name)
+    if ($prepared.language_warning) { Write-Host ("  WARNING     : {0}" -f $prepared.language_warning) -ForegroundColor Yellow }
     Write-Host ("Theme colour  : {0}" -f $prepared.theme_color)
     if ($prepared.logo) {
         Write-Host ("Logo          : {0}  ({1}x{2}, {3:N0} KB, was {4:N0} KB)" -f $prepared.logo.file,

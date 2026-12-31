@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 
-/// The default slip title when the customer sets none.
+import '../l10n/app_text.dart';
+
+/// The default slip title when the customer sets none: such a slip gets the standard title in
+/// its own language ([SlipTexts.title]).
 const String defaultSlipTitle = 'Voter Slip';
 
 /// How a slip looks: the full slip with header, candidate photo, party symbol
@@ -17,6 +20,18 @@ enum SlipStyle {
       };
 }
 
+/// The language a slip is printed in: the app's mother tongue or English.
+enum SlipLanguage {
+  motherTongue,
+  english;
+
+  static SlipLanguage parse(Object? v) =>
+      v == 'english' ? SlipLanguage.english : SlipLanguage.motherTongue;
+
+  /// The fixed texts (title, caption of the symbol ...).
+  SlipTexts get texts => this == english ? englishSlipTexts : tr.slip;
+}
+
 /// What a customer prints around the voter fields on a slip. Public, fixed per
 /// customer, written into `customer.json` by the build (no secrets).
 ///
@@ -30,6 +45,12 @@ class SlipDesign {
     this.voteTime = '',
     this.title = defaultSlipTitle,
     this.footer = '',
+    this.partyEn = '',
+    this.electionEn = '',
+    this.leaderNameEn = '',
+    this.voteTimeEn = '',
+    this.titleEn = '',
+    this.footerEn = '',
     this.leaderPhotoFile,
     this.symbolFile,
     this.leaderPhoto,
@@ -46,6 +67,9 @@ class SlipDesign {
   final String title;
   final String footer;
 
+  /// The texts for the English slip; an empty one = the text above.
+  final String partyEn, electionEn, leaderNameEn, voteTimeEn, titleEn, footerEn;
+
   /// File names inside `assets/bundled/`.
   final String? leaderPhotoFile;
   final String? symbolFile;
@@ -57,6 +81,28 @@ class SlipDesign {
   /// The slip style used until the worker picks one (`slip_default_style`).
   final SlipStyle defaultStyle;
 
+  /// The texts of a slip in [language].
+  ({
+    String party,
+    String election,
+    String leaderName,
+    String voteTime,
+    String title,
+    String footer
+  }) textsIn(SlipLanguage language) {
+    String pick(String own, String en) =>
+        language == SlipLanguage.english && en.isNotEmpty ? en : own;
+    final t = pick(title, titleEn);
+    return (
+      party: pick(party, partyEn),
+      election: pick(election, electionEn),
+      leaderName: pick(leaderName, leaderNameEn),
+      voteTime: pick(voteTime, voteTimeEn),
+      title: t.isEmpty || t == defaultSlipTitle ? language.texts.title : t,
+      footer: pick(footer, footerEn),
+    );
+  }
+
   SlipDesign withImages({Uint8List? leaderPhoto, Uint8List? symbol}) =>
       SlipDesign(
         party: party,
@@ -65,6 +111,12 @@ class SlipDesign {
         voteTime: voteTime,
         title: title,
         footer: footer,
+        partyEn: partyEn,
+        electionEn: electionEn,
+        leaderNameEn: leaderNameEn,
+        voteTimeEn: voteTimeEn,
+        titleEn: titleEn,
+        footerEn: footerEn,
         leaderPhotoFile: leaderPhotoFile,
         symbolFile: symbolFile,
         leaderPhoto: leaderPhoto ?? this.leaderPhoto,
@@ -95,6 +147,12 @@ class SlipDesign {
       voteTime: text('slip_vote_time'),
       title: text('slip_title', defaultSlipTitle),
       footer: text('slip_footer'),
+      partyEn: text('slip_party_en'),
+      electionEn: text('slip_election_en'),
+      leaderNameEn: text('slip_leader_name_en'),
+      voteTimeEn: text('slip_vote_time_en'),
+      titleEn: text('slip_title_en'),
+      footerEn: text('slip_footer_en'),
       leaderPhotoFile: file('slip_leader_photo'),
       symbolFile: file('slip_symbol'),
       defaultStyle: SlipStyle.parse(map['slip_default_style']),

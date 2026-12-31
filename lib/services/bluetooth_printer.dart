@@ -500,6 +500,21 @@ class PrinterSettingsStore {
   }
 
   Future<void> saveStyle(SlipStyle style) => _store.write(_styleKey, style.name);
+
+  static const _languageKey = 'slip_language';
+
+  /// The language of every slip that leaves the phone (Bluetooth, PDF, Share, WhatsApp): the
+  /// worker's last choice, the mother tongue until then.
+  Future<SlipLanguage> loadLanguage() async {
+    try {
+      return SlipLanguage.parse(await _store.read(_languageKey));
+    } catch (_) {
+      return SlipLanguage.motherTongue;
+    }
+  }
+
+  Future<void> saveLanguage(SlipLanguage language) =>
+      _store.write(_languageKey, language.name);
 }
 
 /// Progress of a Bluetooth print.

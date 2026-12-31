@@ -16,6 +16,9 @@ const double slipPixelRatio = 3;
 /// phone instead of depending on what the phone has installed.
 const String slipFontFamily = 'NotoSansDevanagari';
 
+/// Punjabi letters come from this one (bundled too, same line height).
+const String slipFontFallback = 'NotoSansGurmukhi';
+
 // ---- layout constants (tools/web_builder/static/slip_preview.js mirrors these) ----
 const double slipPad = 10; // outside padding
 const double slipBoxPad = 10; // padding inside the dashed box
@@ -30,13 +33,13 @@ const double slipFontParty = 26,
     slipFontField = 22,
     slipFontFooter = 20;
 const double slipLineHeight = 1.4;
-const String symbolCaption = 'चुनाव चिन्ह';
 
 const _black = Color(0xFF000000);
 
 /// Bold text (weight comes from the variable axis). Black only.
 TextStyle slipStyle(double size) => TextStyle(
       fontFamily: slipFontFamily,
+      fontFamilyFallback: const [slipFontFallback],
       fontSize: size,
       height: slipLineHeight,
       color: _black,
@@ -140,7 +143,7 @@ class SlipWidget extends StatelessWidget {
                 height: slipSymbolSize,
                 child: _SlipImage(bytes: data.symbol!, fit: BoxFit.contain),
               ),
-              text(symbolCaption, slipFontSymbolLabel),
+              text(data.symbolCaption, slipFontSymbolLabel),
             ],
             if (data.voteTime.isNotEmpty) text(data.voteTime, slipFontSmall),
           ]);

@@ -36,6 +36,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .check input { margin-top: 4px; width: 18px; height: 18px; }
 .check.big { font-size: 16px; font-weight: 600; }
 .note { background: #fff7e0; border: 1px solid #f0d78a; border-radius: 10px; padding: 8px 12px; margin: 0 0 8px; }
+.danger { background: #fdecea; border: 2px solid var(--bad); color: #8e1b1b; border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; }
+.danger p { margin: 0 0 8px; }
 .photos { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 8px; }
 .photo { display: flex; flex-direction: column; gap: 8px; width: 240px; }
 .photo h3 { margin: 0; }
@@ -106,6 +108,11 @@ dialog h3 { margin: 0 0 8px; }
 [hidden] { display: none !important; }
 
 @font-face { font-family: "NotoSansDevanagari"; src: url("/font/slip.ttf") format("truetype"); font-weight: 100 900; }
+@font-face { font-family: "NotoSansGurmukhi"; src: url("/font/slip_pa.ttf") format("truetype"); font-weight: 100 900; }
+.msg.big { display: block; font-weight: 600; padding: 8px 10px; border-radius: 8px; background: #fff4d6; }
+.msg.big:empty { display: none; }
+details.english { margin: 10px 0; padding: 8px 12px; border: 1px solid #d5dae4; border-radius: 8px; }
+details.english summary { cursor: pointer; font-weight: 600; }
 textarea { resize: vertical; }
 .slipgrid { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start; }
 .slipform { flex: 1 1 300px; min-width: 280px; }

@@ -33,6 +33,7 @@ from core import C, E  # noqa: E402
 HERE = Path(__file__).resolve().parent
 # the same bundled font the app prints slips with: the page's preview must shape Hindi like the app
 SLIP_FONT = HERE.parent.parent / "assets" / "fonts" / "NotoSansDevanagari-Variable.ttf"
+SLIP_FONT_PA = SLIP_FONT.with_name("NotoSansGurmukhi-Variable.ttf")   # Punjabi, the fallback font
 STATIC = HERE / "static"
 CHUNK = 1024 * 1024
 
@@ -96,6 +97,12 @@ def create_app(dirs: core.Dirs | None = None, runner=core.run_powershell,
             abort(404)
         return send_file(SLIP_FONT, mimetype="font/ttf")
 
+    @app.get("/font/slip_pa.ttf")
+    def slip_font_pa():
+        if not SLIP_FONT_PA.is_file():
+            abort(404)
+        return send_file(SLIP_FONT_PA, mimetype="font/ttf")
+
     @app.get("/static/<path:name>")
     def static_file(name: str):
         f = (STATIC / name).resolve()
@@ -117,24 +124,8 @@ def create_app(dirs: core.Dirs | None = None, runner=core.run_powershell,
     @app.post("/api/validate")
     def validate():
         data = request.get_json(silent=True) or {}
-        return jsonify(core.validate_form(data))
-
-    @app.get("/api/exists")
-    def exists():
-        code = request.args.get("code", "")
-        if not core.CODE_RE.match(code):
-            return jsonify({"exists": False, "can_keep_password": False})
-        folder = dirs.customer(code)
-        mobile = request.args.get("mobile", "")
-        try:
-            mobile = E.normalize_mobile(mobile) if mobile else None
-        except ValueError:
-            mobile = None
-        return jsonify({
-            "exists": folder.exists(),
-            "can_keep_password": bool(folder.exists() and
-                                      core.read_credentials_password(folder, mobile)),
-        })
+        return jsonify({**core.validate_form(data),
+                        **core.existing_login(dirs, data, str(data.get("dataset_id") or ""))})
 
     # ------------------------------------------------------------ uploads
     def stream_to(dest: Path, limit: int) -> int | None:
@@ -274,6 +265,8 @@ def create_app(dirs: core.Dirs | None = None, runner=core.run_powershell,
                     dirs, data, str(data.get("session", "")), bool(data.get("overwrite")))
             except FileExistsError:
                 return err("Customer exists", 409, exists=True)
+            except core.LoginChangeError as e:
+                return err(str(e), 409, **e.changes)
             except (E.BuildError, ValueError) as e:
                 return err(str(e))
             code = data["code"].strip()

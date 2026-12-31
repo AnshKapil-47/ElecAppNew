@@ -5,6 +5,7 @@ Usage (Windows):
     py -3 -m pip install openpyxl          (once)
     py -3 excel_to_db.py Ward28.xlsx
     py -3 excel_to_db.py Ward28.xlsx --version 2      (updated data for the same ward)
+    py -3 excel_to_db.py Ward28.xlsx --lang pa        (Punjabi data: Gurmukhi names)
 
 Output (next to the Excel file):
     CHD-MC-2026-WARD-28_v1.db          plain SQLite in the app's format
@@ -16,7 +17,8 @@ using that customer's login - do not encrypt it yourself.
 Expected Excel columns (any order, first sheet, first row = headers):
 MunWard, PARTNO, MunPSNO, MunPoolingStation, SRNO, VOTERID, VFNAME, EVFNAME,
 RFNAME, ERFNAME, RELATION, HOUSENO, AGE, GENDER, SECTION, Main Town or Village,
-Police Station, Tehsil, District, Pin code   (Mobile is optional)
+Police Station, Tehsil, District, Pin code   (Mobile and PoolingStationEN, the booth name in
+English for the English slip, are optional)
 """
 
 import argparse
@@ -28,7 +30,9 @@ import sys
 import time
 from collections import Counter
 
+import languages as LG  # noqa: E402  (same folder)
 from search_keys import add_search_keys  # noqa: E402  (same folder)
+from ward_schema import OPTIONAL_FIELDS  # noqa: E402  (same folder)
 
 try:
     import openpyxl
@@ -40,11 +44,11 @@ except ImportError:
 # ============================================================================
 
 DATASET_PREFIX = "CHD-MC-2026"                       # dataset_id = <prefix>-WARD-<n>
-ELECTION_NAME_HI = "नगर निगम चुनाव 2026"              # shown in app + slip
+ELECTION_NAME = LG.MC_ELECTION_NAME                   # shown in app + slip (languages.py)
 ELECTION_TYPE = "Municipal"
-SLIP_HEADER = "नगर निगम चुनाव 2026 — वार्ड {ward}"     # {ward} is replaced
-SLIP_FOOTER = "कृपया मतदान अवश्य करें"
-WHATSAPP_GREETING = "नमस्ते 🙏 आपकी मतदाता पर्ची"
+SLIP_HEADER = "{election} — {ward_word} {ward}"        # the parts are replaced
+SLIP_FOOTER = LG.META_DEFAULTS["slip_footer"]
+WHATSAPP_GREETING = LG.META_DEFAULTS["whatsapp_greeting"]
 
 # Columns in the output `voters` table, in display order.
 # (column, Hindi label, slip label (English, as in the sample slip),
@@ -105,10 +109,15 @@ HEADER_ALIASES = {
     "district": ["district"],
     "pin": ["pincode", "pin"],
     "mobile": ["mobile", "mobileno", "phone"],
+    "ps_en": ["pollingstationen", "poolingstationen", "munpoolingstationen", "munpollingstationen",
+              "pollingstationenglish", "poolingstationenglish", "nameofpollingstationen",
+              "nameofpollingstationenglish", "pollingstationnameen", "psnameen", "boothnameen",
+              "boothnameenglish"],
 }
 REQUIRED = ["ward", "part", "sr", "voterid", "vf", "rel", "gender"]
 
-# OCR clean-up maps (values seen in the data)
+# OCR clean-up maps (values seen in the data). English and Punjabi words are known from
+# languages.py; the words written to the file are those of --lang.
 RELATION_MAP = {
     "पिता": ("पिता", "Father"),
     "पति": ("पति", "Husband"), "पति:": ("पति", "Husband"),
@@ -120,6 +129,7 @@ GENDER_MAP = {
     "पुरुष": ("पुरुष", "Male"),
     "महिला": ("महिला", "Female"),
     "लिंग": ("तृतीय लिंग", "Third Gender"),   # check in the quality report
+    "ਲਿੰਗ": ("तृतीय लिंग", "Third Gender"),
 }
 JUNK_TOWN = {"मुख्य शहर :", "मुख्य शहर"}
 
@@ -153,7 +163,18 @@ def to_int(v):
     return None
 
 
-def build_rows(raw_rows, ward, issues, relation_optional=False):
+def relation_words(raw, lang):
+    """(word in `lang`, English word) of a relation as written in the Excel, or None."""
+    en = RELATION_MAP[raw][1] if raw in RELATION_MAP else LG.relation_en(raw)
+    return (LG.RELATION[en][lang], en) if en else None
+
+
+def gender_words(raw, lang):
+    en = GENDER_MAP[raw][1] if raw in GENDER_MAP else LG.gender_en(raw)
+    return (LG.GENDER[en][lang], en) if en else None
+
+
+def build_rows(raw_rows, ward, issues, relation_optional=False, lang="hi"):
     """`relation_optional`: a missing relation stays empty (Vidhan Sabha Excel without that
     column) instead of becoming "Other". `_extra` of a raw row = more columns, ready to store."""
     # most common town per ward, used when a cell is junk
@@ -165,16 +186,18 @@ def build_rows(raw_rows, ward, issues, relation_optional=False):
     for r in raw_rows:
         vid = clean_text(r.get("voterid")).upper()
         rel_raw = clean_text(r.get("rel"))
-        rel_hi, rel_en = RELATION_MAP.get(rel_raw, ("अन्य", "Other"))
+        other = LG.RELATION["Other"][lang]
+        rel_hi, rel_en = relation_words(rel_raw, lang) or (other, "Other")
         if not rel_raw and relation_optional:
             rel_hi = rel_en = ""
-        elif rel_raw not in RELATION_MAP:
-            issues.append((ward, vid, "relation", rel_raw, "set to अन्य / Other"))
+        elif not relation_words(rel_raw, lang):
+            issues.append((ward, vid, "relation", rel_raw, f"set to {other} / Other"))
         g_raw = clean_text(r.get("gender"))
-        if g_raw in GENDER_MAP:
-            g_hi, g_en = GENDER_MAP[g_raw]
-            if g_raw == "लिंग":
-                issues.append((ward, vid, "gender", g_raw, "set to तृतीय लिंग - please verify"))
+        g_words = gender_words(g_raw, lang)
+        if g_words:
+            g_hi, g_en = g_words
+            if g_raw in ("लिंग", "ਲਿੰਗ"):
+                issues.append((ward, vid, "gender", g_raw, f"set to {g_hi} - please verify"))
         else:
             g_hi, g_en = "", ""
             issues.append((ward, vid, "gender", g_raw, "unreadable - left empty"))
@@ -187,7 +210,7 @@ def build_rows(raw_rows, ward, issues, relation_optional=False):
             age = None
         name_hi = clean_text(r.get("vf"))
         if not name_hi:
-            issues.append((ward, vid, "name", "", "Hindi name missing"))
+            issues.append((ward, vid, "name", "", f"{LG.LANGUAGES[lang]} name missing"))
         town = clean_text(r.get("town"))
         if town in JUNK_TOWN or not town:
             town = town_default
@@ -220,6 +243,7 @@ def build_rows(raw_rows, ward, issues, relation_optional=False):
             # family = same ward + part + house number
             "family_id": (f"{ward}-{part}-" + re.sub(r"\s+", "", house).upper()) if house else None,
             "mobile": mobile if mobile and len(mobile) == 10 else None,
+            "polling_station_en": clean_ps(r.get("ps_en")),
             **r.get("_extra", {}),
         })
     out.sort(key=lambda x: (x["part_no"] or 0, x["serial_no"] or 0))
@@ -229,12 +253,15 @@ def build_rows(raw_rows, ward, issues, relation_optional=False):
 INT_COLS = {"age", "ward_no", "part_no", "serial_no", "ps_no"}
 
 
-def write_db(path, ward, rows, version):
+def write_db(path, ward, rows, version, lang="hi"):
     if os.path.exists(path):
         os.remove(path)
     con = sqlite3.connect(path)
     c = con.cursor()
-    cols = [f[0] for f in FIELDS]
+    fields = list(FIELDS)
+    if any(r.get("polling_station_en") for r in rows):     # optional: only when the Excel has it
+        fields += [f for f in OPTIONAL_FIELDS if f[0] == "polling_station_en"]
+    cols = [f[0] for f in fields]
     col_sql = ",\n    ".join(f"{col} {'INTEGER' if col in INT_COLS else 'TEXT'}" for col in cols)
     c.executescript(f"""
 CREATE TABLE voters (
@@ -259,12 +286,14 @@ CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT);
     c.executemany(f"INSERT INTO voters ({','.join(cols)}) VALUES ({ph})",
                   [tuple(r[col] for col in cols) for r in rows])
     c.executemany("INSERT INTO app_config VALUES (?,?,?,?,?,?,?,?,?,?)",
-                  [(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], i + 1,
-              SLIP_ORDER.index(f[0]) + 1 if f[0] in SLIP_ORDER else 0)
-                   for i, f in enumerate(FIELDS)])
+                  [(f[0], LG.LABELS[f[0]][lang] if f[0] in LG.LABELS else f[1],
+                    f[2], f[3], f[4], f[5], f[6], f[7], i + 1,
+                    SLIP_ORDER.index(f[0]) + 1 if f[0] in SLIP_ORDER else 0)
+                   for i, f in enumerate(fields)])
+    election, ward_word = ELECTION_NAME[lang], LG.WARD_WORD[lang]
     meta = {
         "dataset_id": f"{DATASET_PREFIX}-WARD-{ward}",
-        "dataset_name": f"{ELECTION_NAME_HI} — वार्ड {ward}",
+        "dataset_name": f"{election} — {ward_word} {ward}",
         "dataset_version": str(version),
         "election_type": ELECTION_TYPE,
         "ward_no": str(ward),
@@ -272,9 +301,10 @@ CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT);
         "subtitle_column": "name_en",
         "family_column": "family_id",
         "mobile_column": "mobile",
-        "slip_header": SLIP_HEADER.format(ward=ward),
-        "slip_footer": SLIP_FOOTER,
-        "whatsapp_greeting": WHATSAPP_GREETING,
+        "slip_header": SLIP_HEADER.format(election=election, ward_word=ward_word, ward=ward),
+        "slip_footer": SLIP_FOOTER[lang],
+        "whatsapp_greeting": WHATSAPP_GREETING[lang],
+        "language": lang,
         "voter_count": str(len(rows)),
         "created_on": time.strftime("%Y-%m-%d"),
     }
@@ -328,6 +358,8 @@ def main():
     ap = argparse.ArgumentParser(description="One ward Excel -> one SQLite file")
     ap.add_argument("excel")
     ap.add_argument("--version", type=int, default=1, help="raise for updated data of the same ward")
+    ap.add_argument("--lang", choices=sorted(LG.LANGUAGES), default=LG.DEFAULT_LANGUAGE,
+                    help="mother tongue of the names: hi = Hindi (default), pa = Punjabi")
     ap.add_argument("--out", help="output folder (default: next to the Excel file)")
     a = ap.parse_args()
 
@@ -341,7 +373,7 @@ def main():
     ward = next(iter(wards))
 
     issues = []
-    rows = build_rows(raw, ward, issues)
+    rows = build_rows(raw, ward, issues, lang=a.lang)
     dup = [v for v, k in Counter(r["voter_id"] for r in rows).items() if k > 1]
     if dup:
         sys.exit(f"Duplicate voter IDs in the Excel: {dup[:10]} - fix them first")
@@ -352,7 +384,7 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     base = f"{DATASET_PREFIX}-WARD-{ward:02d}_v{a.version}"
     db_path = os.path.join(out_dir, base + ".db")
-    dataset_id = write_db(db_path, ward, rows, a.version)
+    dataset_id = write_db(db_path, ward, rows, a.version, a.lang)
 
     with open(os.path.join(out_dir, base + "_issues.csv"), "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
@@ -362,12 +394,16 @@ def main():
     print()
     print(f"  Ward        : {ward}")
     print(f"  Dataset ID  : {dataset_id}")
+    print(f"  Language    : {LG.LANGUAGES[a.lang]}")
     print(f"  Version     : {a.version}")
     print(f"  Voters      : {len(rows):,}")
     print(f"  Parts       : {len({r['part_no'] for r in rows})}")
     print(f"  Families    : {len({r['family_id'] for r in rows if r['family_id']}):,}")
     print(f"  Issues      : {len(issues)} (see {base}_issues.csv)")
     print(f"  File        : {db_path}  ({os.path.getsize(db_path) / 1048576:.1f} MB)")
+    warning = LG.mismatch_text(a.lang, LG.detect_script(r["name_hi"] for r in rows[:2000]))
+    if warning:
+        print(f"\nWARNING: --lang is {a.lang}. {warning}")
     print("\nNext: upload this .db in the web builder.")
 
 
